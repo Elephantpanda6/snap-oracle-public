@@ -10,9 +10,9 @@ NestedInstallerFiles:
 Installers:
   - Architecture: arm64
     InstallerUrl: https://github.com/Elephantpanda6/snap-oracle-public/releases/download/v0.4.0/snap-oracle-0.4.0-windows-aarch64.zip
-    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    InstallerSha256: C62FCEFFED3C5DA42E68069E661371C895E2D916E7677C2D804B03258A700ADA
   - Architecture: x64
     InstallerUrl: https://github.com/Elephantpanda6/snap-oracle-public/releases/download/v0.4.0/snap-oracle-0.4.0-windows-x86_64.zip
-    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    InstallerSha256: 657B807C23A36E28A19655D7C43DEE00639EB9C7D1AFD6387B7C8E5F2EC05204
 ManifestType: installer
 ManifestVersion: 1.6.0

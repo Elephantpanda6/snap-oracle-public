@@ -11,17 +11,17 @@ class SnapOracle < Formula
 
   on_macos do
     url "https://github.com/Elephantpanda6/snap-oracle-public/releases/download/v#{version}/snap-oracle-#{version}-macos-universal.tar.gz"
-    sha256 "REPLACE_WITH_MACOS_UNIVERSAL_SHA256_FROM_RELEASE"
+    sha256 "733f8f9003b393b5ef268bc6ef02b6257dcd2d185836912b37ff03dda51c5db6"
   end
 
   on_linux do
     on_arm do
       url "https://github.com/Elephantpanda6/snap-oracle-public/releases/download/v#{version}/snap-oracle-#{version}-linux-aarch64-gnu228.tar.gz"
-      sha256 "REPLACE_WITH_LINUX_AARCH64_SHA256_FROM_RELEASE"
+      sha256 "3a82d97aef3c0aab8113546fd05a0f1a9204429033b50bda8d4ca54d2b405e9d"
     end
     on_intel do
       url "https://github.com/Elephantpanda6/snap-oracle-public/releases/download/v#{version}/snap-oracle-#{version}-linux-x86_64-gnu228.tar.gz"
-      sha256 "REPLACE_WITH_LINUX_X86_64_SHA256_FROM_RELEASE"
+      sha256 "ebf14e9419bd3221a1e44015a28d455ec1fa238fda252e2dd0bec8c7b15fd551"
     end
   end
 
