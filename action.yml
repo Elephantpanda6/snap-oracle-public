@@ -1,0 +1,337 @@
+name: "Snap-Oracle ARM64 Migration & Compliance Gate"
+description: "Audit ARM64 binaries, containers/archives (OCI .tar, .apk, .aab, .jar, .whl, .asar), Dockerfiles, source code, and SBOM/VEX for x86-64 to ARM64 migrations."
+author: "Elephantpanda6"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  target:
+    description: "One or more space-separated targets (binaries, archives, OCI tarballs, or source directories)"
+    required: true
+  command:
+    description: "Subcommand to execute: check, archive-scan, pagesize, harden, deps, portscan, or sbom"
+    required: false
+    default: "check"
+  distro:
+    description: "Target Linux/mobile compliance preset (e.g. android-15-16k, rhel9-64k, gcp-axion, al2023-graviton, alpine-musl)"
+    required: false
+    default: ""
+  profile:
+    description: "Target ARM64 hardware profile (e.g. snapdragon-x2-elite-extreme, apple-m5-pro-max, nvidia-n1x-spark, google-axion-c4a)"
+    required: false
+    default: ""
+  targets:
+    description: "Kernel page-size targets (e.g. 4k, 16k, 64k, or 16k,64k)"
+    required: false
+    default: ""
+  level:
+    description: "Hardening level: baseline or strict"
+    required: false
+    default: "baseline"
+  fail-on:
+    description: "Fail the workflow if findings or CVEs meet/exceed severity: info, low, medium, high, critical"
+    required: false
+    default: "high"
+  config:
+    description: "Optional path to .snap-oracle.json policy file"
+    required: false
+    default: ""
+  baseline:
+    description: "Optional baseline JSON file for suppressing pre-existing findings"
+    required: false
+    default: ""
+  vuln-db:
+    description: "Optional offline OSV/NVD JSON vulnerability database (used when command=sbom)"
+    required: false
+    default: ""
+  vex-policy:
+    description: "Optional CycloneDX VEX policy JSON file (used when command=sbom)"
+    required: false
+    default: ""
+  format:
+    description: "Output report format (sarif, json, junit, gha, text; or cyclonedx, spdx, vex for sbom)"
+    required: false
+    default: "sarif"
+  out:
+    description: "Output report file path"
+    required: false
+    default: "snap-oracle.sarif"
+  upload-sarif:
+    description: "Automatically upload SARIF output to GitHub Code Scanning when format=sarif"
+    required: false
+    default: "true"
+  version:
+    description: "Signed Snap-Oracle release tag to download from Elephantpanda6/snap-oracle-public Releases (e.g. v0.4.0)"
+    required: false
+    default: "v0.4.0"
+  license:
+    description: "Optional commercial offline Ed25519 license token (JSON or Base64, e.g. ${{ secrets.SNAP_ORACLE_LICENSE }}), passed via SNAP_ORACLE_LICENSE"
+    required: false
+    default: ""
+  commercial:
+    description: "Explicitly pass --commercial to enforce verified commercial licensing (true or false)"
+    required: false
+    default: "false"
+  extra-args:
+    description: "Optional extra CLI flags passed directly to snap-oracle"
+    required: false
+    default: ""
+
+outputs:
+  exit-code:
+    description: "Exit code returned by snap-oracle"
+    value: ${{ steps.run_gate.outputs.exit_code }}
+  report-file:
+    description: "Path to the generated report/SBOM file"
+    value: ${{ inputs.out }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Download & Verify Signed Snap-Oracle Binary
+      id: setup_bin
+      shell: bash
+      env:
+        SO_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        BIN_DIR="${RUNNER_TEMP}/snap-oracle-bin"
+        rm -rf "${BIN_DIR}"
+        mkdir -p "${BIN_DIR}"
+
+        LOWER_VER="$(printf '%s' "${SO_VERSION}" | tr '[:upper:]' '[:lower:]')"
+        if [ "${LOWER_VER}" = "source" ]; then
+          echo "::error::version: 'source' is unsupported in the public binary-only Snap-Oracle distribution. Specify a signed release tag (e.g. v0.4.0)."
+          exit 1
+        fi
+        if ! [[ "${SO_VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+          echo "::error::Invalid Snap-Oracle release version '${SO_VERSION}'. Expected a release tag like v0.4.0."
+          exit 1
+        fi
+
+        VER="${SO_VERSION#v}"
+        OS="$(uname -s)"
+        RAW_ARCH="${RUNNER_ARCH:-$(uname -m)}"
+        BASE_URL="https://github.com/Elephantpanda6/snap-oracle-public/releases/download/${SO_VERSION}"
+
+        case "${RAW_ARCH}" in
+          ARM64|arm64|aarch64) NORM_ARCH="aarch64" ;;
+          X64|x64|x86_64|amd64) NORM_ARCH="x86_64" ;;
+          *)
+            echo "::error::Unsupported runner architecture: ${RAW_ARCH}"
+            exit 2
+            ;;
+        esac
+
+        case "${OS}" in
+          Linux*)
+            ASSET="snap-oracle-${VER}-linux-${NORM_ARCH}-musl-static.tar.gz"
+            ;;
+          Darwin*)
+            ASSET="snap-oracle-${VER}-macos-universal.tar.gz"
+            ;;
+          MINGW*|MSYS*|CYGWIN*)
+            ASSET="snap-oracle-${VER}-windows-${NORM_ARCH}.zip"
+            ;;
+          *)
+            echo "::error::Unsupported runner OS: ${OS}"
+            exit 2
+            ;;
+        esac
+
+        echo "Downloading ${ASSET} and SHA256SUMS.txt from ${BASE_URL}..."
+        curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/${ASSET}" -o "${BIN_DIR}/${ASSET}"
+        if ! curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/SHA256SUMS.txt" -o "${BIN_DIR}/SHA256SUMS.txt"; then
+          rm -f "${BIN_DIR}/${ASSET}"
+          echo "::error::Failed to download SHA256SUMS.txt from ${BASE_URL}. Refusing to execute an unverified binary."
+          exit 1
+        fi
+
+        EXPECTED="$(awk -v asset="${ASSET}" '
+          {
+            sub(/\r$/, "")
+            if (NF >= 2 && ($2 == asset || $2 == "*" asset)) {
+              hash = tolower($1)
+              found++
+            }
+          }
+          END {
+            if (found != 1) exit 1
+            print hash
+          }
+        ' "${BIN_DIR}/SHA256SUMS.txt" || true)"
+
+        if ! [[ "${EXPECTED}" =~ ^[0-9a-f]{64}$ ]]; then
+          rm -f "${BIN_DIR}/${ASSET}"
+          echo "::error::Could not find a unique valid SHA-256 entry for ${ASSET} in SHA256SUMS.txt. Refusing to continue."
+          exit 1
+        fi
+
+        if command -v sha256sum >/dev/null 2>&1; then
+          ACTUAL="$(sha256sum "${BIN_DIR}/${ASSET}" | awk '{print tolower($1)}')"
+        elif command -v shasum >/dev/null 2>&1; then
+          ACTUAL="$(shasum -a 256 "${BIN_DIR}/${ASSET}" | awk '{print tolower($1)}')"
+        elif command -v openssl >/dev/null 2>&1; then
+          ACTUAL="$(openssl dgst -sha256 "${BIN_DIR}/${ASSET}" | awk '{print tolower($NF)}')"
+        else
+          rm -f "${BIN_DIR}/${ASSET}"
+          echo "::error::No SHA-256 tool (sha256sum, shasum, or openssl) available to verify ${ASSET}."
+          exit 1
+        fi
+
+        if ! [[ "${ACTUAL}" =~ ^[0-9a-f]{64}$ ]] || [ "${EXPECTED}" != "${ACTUAL}" ]; then
+          rm -f "${BIN_DIR}/${ASSET}"
+          echo "::error::SHA-256 verification FAILED for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL})."
+          exit 1
+        fi
+        echo "SHA-256 verified for ${ASSET}: ${ACTUAL}"
+
+        if [[ "${ASSET}" == *.zip ]]; then
+          unzip -o -j "${BIN_DIR}/${ASSET}" snap-oracle.exe -d "${BIN_DIR}"
+          if [ ! -f "${BIN_DIR}/snap-oracle.exe" ] || [ -L "${BIN_DIR}/snap-oracle.exe" ]; then
+            echo "::error::Expected regular binary snap-oracle.exe missing after extraction."
+            exit 1
+          fi
+          echo "bin=${BIN_DIR}/snap-oracle.exe" >> "$GITHUB_OUTPUT"
+        else
+          tar -xzf "${BIN_DIR}/${ASSET}" -C "${BIN_DIR}" snap-oracle
+          if [ ! -f "${BIN_DIR}/snap-oracle" ] || [ -L "${BIN_DIR}/snap-oracle" ]; then
+            echo "::error::Expected regular binary snap-oracle missing after extraction."
+            exit 1
+          fi
+          chmod +x "${BIN_DIR}/snap-oracle"
+          echo "bin=${BIN_DIR}/snap-oracle" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Run Snap-Oracle Gate
+      id: run_gate
+      shell: bash
+      env:
+        SO_BIN: ${{ steps.setup_bin.outputs.bin }}
+        SO_CMD: ${{ inputs.command }}
+        SO_TARGET: ${{ inputs.target }}
+        SO_DISTRO: ${{ inputs.distro }}
+        SO_PROFILE: ${{ inputs.profile }}
+        SO_TARGETS: ${{ inputs.targets }}
+        SO_LEVEL: ${{ inputs.level }}
+        SO_FAIL_ON: ${{ inputs.fail-on }}
+        SO_CONFIG: ${{ inputs.config }}
+        SO_BASELINE: ${{ inputs.baseline }}
+        SO_VULN_DB: ${{ inputs.vuln-db }}
+        SO_VEX_POLICY: ${{ inputs.vex-policy }}
+        SO_FORMAT: ${{ inputs.format }}
+        SO_OUT: ${{ inputs.out }}
+        SO_LICENSE_INPUT: ${{ inputs.license }}
+        SO_COMMERCIAL: ${{ inputs.commercial }}
+        SO_EXTRA: ${{ inputs.extra-args }}
+      run: |
+        set +e
+
+        # Supply commercial offline Ed25519 license via env var (preserving workflow-level SNAP_ORACLE_LICENSE if input omitted)
+        if [ -n "${SO_LICENSE_INPUT:-}" ]; then
+          export SNAP_ORACLE_LICENSE="${SO_LICENSE_INPUT}"
+        fi
+
+        ARGS=("${SO_CMD}")
+        # Split whitespace-delimited target paths (Bash 3.2 compatible, multiline-safe)
+        TARGET_LIST=()
+        IFS=$' \t\r\n' read -r -d '' -a TARGET_LIST < <(printf '%s\0' "${SO_TARGET}") || true
+        if [ "${#TARGET_LIST[@]}" -gt 0 ]; then
+          ARGS+=("${TARGET_LIST[@]}")
+        fi
+
+        if [ -n "${SO_DISTRO}" ] && [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" ]]; then
+          ARGS+=("--distro" "${SO_DISTRO}")
+        fi
+        if [ -n "${SO_PROFILE}" ] && [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" ]]; then
+          ARGS+=("--profile" "${SO_PROFILE}")
+        fi
+        if [ -n "${SO_TARGETS}" ] && [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" || "${SO_CMD}" == "pagesize" ]]; then
+          ARGS+=("--targets" "${SO_TARGETS}")
+        fi
+        if [ -n "${SO_LEVEL}" ] && [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" || "${SO_CMD}" == "harden" ]]; then
+          ARGS+=("--level" "${SO_LEVEL}")
+        fi
+        if [ -n "${SO_CONFIG}" ] && [ "${SO_CMD}" = "check" ]; then
+          ARGS+=("--config" "${SO_CONFIG}")
+        fi
+        if [ -n "${SO_BASELINE}" ] && [ "${SO_CMD}" = "check" ]; then
+          ARGS+=("--baseline" "${SO_BASELINE}")
+        fi
+        if [ -n "${SO_VULN_DB}" ] && [ "${SO_CMD}" = "sbom" ]; then
+          ARGS+=("--vuln-db" "${SO_VULN_DB}")
+        fi
+        if [ -n "${SO_VEX_POLICY}" ] && [ "${SO_CMD}" = "sbom" ]; then
+          ARGS+=("--vex-policy" "${SO_VEX_POLICY}")
+        fi
+        if [ "${SO_CMD}" = "sbom" ] && [ -n "${SO_FORMAT}" ]; then
+          case "${SO_FORMAT}" in
+            cyclonedx|cdx|spdx|vex|cdx-vex|text) ;;
+            *)
+              echo "::error::Invalid format '${SO_FORMAT}' for command 'sbom'. Set format to cyclonedx, spdx, vex, or text (the action default 'sarif' is not valid for sbom)."
+              echo "exit_code=2" >> "$GITHUB_OUTPUT"
+              echo "sarif_ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+        fi
+        if [ -n "${SO_FORMAT}" ]; then
+          ARGS+=("--format" "${SO_FORMAT}")
+        fi
+        if [ -n "${SO_OUT}" ]; then
+          ARGS+=("--out" "${SO_OUT}")
+        fi
+        if [ -n "${SO_FAIL_ON}" ]; then
+          ARGS+=("--fail-on" "${SO_FAIL_ON}")
+        fi
+        if [ "${SO_COMMERCIAL}" = "true" ]; then
+          export SNAP_ORACLE_COMMERCIAL=1
+          if [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" || "${SO_CMD}" == "sbom" ]]; then
+            ARGS+=("--commercial")
+          fi
+        elif [ "${SO_COMMERCIAL}" != "false" ] && [ -n "${SO_COMMERCIAL}" ]; then
+          echo "::error::Invalid value for input 'commercial': '${SO_COMMERCIAL}'. Expected 'true' or 'false'."
+          echo "exit_code=2" >> "$GITHUB_OUTPUT"
+          echo "sarif_ready=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ -n "${SO_EXTRA}" ]; then
+          EXTRA_LIST=()
+          IFS=$' \t\r\n' read -r -d '' -a EXTRA_LIST < <(printf '%s\0' "${SO_EXTRA}") || true
+          if [ "${#EXTRA_LIST[@]}" -gt 0 ]; then
+            ARGS+=("${EXTRA_LIST[@]}")
+          fi
+        fi
+
+        echo "Executing: ${SO_BIN} ${ARGS[*]}"
+        "${SO_BIN}" "${ARGS[@]}"
+        RC=$?
+        echo "exit_code=${RC}" >> "$GITHUB_OUTPUT"
+        if { [ "${RC}" -eq 0 ] || [ "${RC}" -eq 1 ]; } && [ "${SO_CMD}" != "sbom" ] && [ "${SO_FORMAT}" = "sarif" ] && [ -n "${SO_OUT}" ] && [ -f "${SO_OUT}" ]; then
+          echo "sarif_ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "sarif_ready=false" >> "$GITHUB_OUTPUT"
+        fi
+        exit 0
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: inputs.upload-sarif == 'true' && inputs.command != 'sbom' && inputs.format == 'sarif' && steps.run_gate.outputs.sarif_ready == 'true'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.out }}
+
+    - name: Enforce Gate Exit Code
+      if: (!cancelled())
+      shell: bash
+      env:
+        RC: ${{ steps.run_gate.outputs.exit_code }}
+      run: |
+        RC="${RC:-1}"
+        if [ "${RC}" = "3" ]; then
+          echo "::error::Snap-Oracle commercial license required or invalid (exit code 3). Supply a valid offline Ed25519 license via the 'license' input (SNAP_ORACLE_LICENSE). See COMMERCIAL_LICENSE.md."
+          exit 3
+        elif [ "${RC}" != "0" ]; then
+          echo "::error::Snap-Oracle gate failed with exit code ${RC}"
+          exit "${RC}"
+        fi

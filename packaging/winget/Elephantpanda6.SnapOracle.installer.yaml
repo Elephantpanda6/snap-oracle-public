@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+# Official closed-binary release manifest (InstallerSha256 auto-stamped by .github/workflows/release.yml)
+PackageIdentifier: Elephantpanda6.SnapOracle
+PackageVersion: 0.4.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: snap-oracle.exe
+    PortableCommandAlias: snap-oracle
+Installers:
+  - Architecture: arm64
+    InstallerUrl: https://github.com/Elephantpanda6/snap-oracle-public/releases/download/v0.4.0/snap-oracle-0.4.0-windows-aarch64.zip
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+  - Architecture: x64
+    InstallerUrl: https://github.com/Elephantpanda6/snap-oracle-public/releases/download/v0.4.0/snap-oracle-0.4.0-windows-x86_64.zip
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+ManifestType: installer
+ManifestVersion: 1.6.0

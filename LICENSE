@@ -1,0 +1,147 @@
+Snap-Oracle Proprietary Software & Free Community Binary License
+
+Copyright (c) 2026 Elephantpanda6 (https://github.com/Elephantpanda6/snap-oracle-public)
+All Rights Reserved.
+
+================================================================================
+1. PROPRIETARY OWNERSHIP & FREE COMMUNITY BINARY TIER GRANT
+================================================================================
+
+Snap-Oracle (including its compiled executable binaries, installers, container
+images, documentation, and associated source code, collectively the "Software")
+is proprietary software owned exclusively by Elephantpanda6 (the "Licensor").
+All title, copyright, patent, trade secret, and other intellectual property
+rights in and to the Software remain the sole property of the Licensor. No
+license or right to access, compile, modify, or redistribute source code is
+granted under this Agreement.
+
+Subject to your strict compliance with all terms and conditions of this License,
+the Licensor hereby grants you a limited, non-exclusive, worldwide,
+royalty-free, non-transferable, non-sublicensable, revocable license to
+download, install, and execute official, unmodified compiled binaries of the
+Software solely within the **Free Community Binary Tier** for:
+
+- Personal research, education, learning, and individual local security testing
+  performed by an individual on hardware, binaries, and systems owned by that
+  individual or for which explicit, verifiable written authorization has been
+  obtained.
+- Non-profit academic research, university coursework, and defensive open-source
+  security research conducted with no direct or indirect commercial advantage.
+- Local, non-production evaluation of the compiled official binary on an
+  individual workstation (strictly outside automated CI/CD pipelines and
+  production workflows) solely to evaluate the Software for potential purchase
+  of a paid Commercial License.
+
+Features designated as paid commercial capabilities (including automated CI/CD
+compliance gates, SARIF/JUnit/GitHub Actions exports, deep OCI container and
+archive auditing gates, commercial enterprise Linux compliance presets, and
+EU CRA offline CVE/VEX workflows) are excluded from the Free Community Binary
+Tier and require a valid, paid Commercial License as described in Section 2 and
+COMMERCIAL_LICENSE.md.
+
+================================================================================
+2. PAID COMMERCIAL LICENSE REQUIREMENT & EXPLICIT PROHIBITIONS
+================================================================================
+
+A. NO COMMERCIAL PRODUCTION OR CI/CD USE WITHOUT A PAID COMMERCIAL LICENSE:
+Any use of the Software by, for, or on behalf of a company, corporation,
+for-profit organization, government contractor, or commercial enterprise for
+commercial production, corporate QA, corporate security auditing, internal or
+hosted CI/CD pipelines, product verification, commercial benchmarking,
+consulting, or any activity directed toward commercial advantage or monetary
+compensation is STRICTLY PROHIBITED unless you hold a separate, active, paid
+Commercial License ("Team / Pro" or "Organization / Enterprise") issued by the
+Licensor and authenticated via an official offline Ed25519 license key.
+
+To obtain a paid Commercial License, see COMMERCIAL_LICENSE.md or contact the
+Licensor via https://github.com/Elephantpanda6/snap-oracle-public.
+
+B. NO REVERSE ENGINEERING, PATCHING, OR LICENSE BYPASS:
+You MAY NOT, and may not permit or assist any third party to:
+- Reverse engineer, decompile, disassemble, decode, decrypt, or otherwise
+  attempt to derive or reconstruct source code, algorithms, cryptographic keys,
+  or internal structures from any compiled binary or distribution package of
+  the Software, except solely to the minimum extent expressly permitted by
+  mandatory applicable law notwithstanding this contractual prohibition;
+- Modify, adapt, translate, binary-patch, or create derivative works based on
+  the Software; or
+- Remove, obscure, tamper with, disable, spoof, or bypass any copyright notice,
+  license notice, pinned cryptographic public key, Ed25519 signature check,
+  expiration or grace-period check, or commercial feature gate built into the
+  Software.
+
+C. NO UNAUTHORIZED REDISTRIBUTION OR COMPETING HOSTED SERVICE:
+You MAY NOT, without the Licensor's prior express written authorization:
+- Redistribute, republish, mirror, resell, sublicense, rent, lease, lend, or
+  repackage the Software binaries (in whole or in part) to any third party; or
+- Host, wrap, embed, or offer the Software (or any output or functionality of
+  the Software) as a competing software-as-a-service (SaaS), hosted API,
+  managed security service, cloud scanning platform, or commercial service
+  bureau for third parties.
+
+================================================================================
+3. AUTHORIZED DEFENSIVE USE ONLY, AUTHOR NON-LIABILITY & INDEMNIFICATION SHIELD
+================================================================================
+
+A. AUTHORIZED SYSTEMS ONLY:
+This Software is provided solely as a defensive software testing, binary
+auditing, compliance verification, and static/dynamic analysis engineering
+tool. All license rights under this Agreement are strictly conditioned on your
+lawful use of the Software ONLY against software, binaries, containers,
+repositories, and systems that you own or have explicit, verifiable written
+permission from the owner to test. Any unauthorized, unlawful, or malicious use
+automatically terminates this License immediately without notice.
+
+B. NO AUTHOR RESPONSIBILITY FOR USER ACTIVITIES:
+The Licensor, Author, Copyright Holder, and associated GitHub account
+(Elephantpanda6) and any contributors have zero control over how third parties
+download, deploy, configure, or execute this Software, and do NOT endorse,
+authorize, facilitate, or assume responsibility for any testing, scanning,
+fuzzing, analysis, or other activities performed with this Software by any
+user. ALL LEGAL, ETHICAL, AND OPERATIONAL RESPONSIBILITY FOR ANY USE OR OUTPUT
+OF THIS SOFTWARE RESTS SOLELY AND EXCLUSIVELY WITH THE USER EXECUTING IT.
+
+C. INDEMNIFICATION AND HOLD HARMLESS:
+To the maximum extent permitted by applicable law, by downloading, installing,
+deploying, or executing this Software, you agree to indemnify, defend, and hold
+harmless the Licensor/Author (Elephantpanda6), associated GitHub account
+owners, and contributors from and against any and all claims, demands, suits,
+actions, liabilities, fines, penalties, damages, losses, costs, and expenses
+(including reasonable attorneys' fees) arising out of or relating to: (i) your
+use, misuse, or execution of this Software; (ii) your breach of this License or
+violation of any applicable law or third-party rights; or (iii) any data loss,
+system crash, service disruption, or security incident caused by your actions.
+
+D. DISCLAIMER OF WARRANTIES AND LIMITATION OF LIABILITY:
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE LICENSOR, AUTHORS, COPYRIGHT HOLDERS, OR ASSOCIATED GITHUB ACCOUNT
+(ELEPHANTPANDA6) BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, CONSEQUENTIAL, OR PUNITIVE DAMAGES (INCLUDING LOSS OF DATA, BUSINESS
+INTERRUPTION, HARDWARE FAILURE, OR THIRD-PARTY CLAIMS) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+4. NOTICES, TRADEMARKS, RESERVATION OF RIGHTS & TERMINATION
+================================================================================
+
+- Required Notices: You must retain this full LICENSE file, COMMERCIAL_LICENSE.md,
+  and all copyright and proprietary notices intact with every authorized copy of
+  the Software.
+- No Trademark Rights: This License does not grant any right or permission to
+  use the trade names, trademarks, logos, or service marks of the Licensor
+  (including "Snap-Oracle" and "Elephantpanda6").
+- Reservation of Rights: All rights not expressly granted under this Agreement
+  are strictly reserved by the Licensor. Any separate written Commercial License
+  Agreement or Master Services Agreement executed with the Licensor supersedes
+  conflicting provisions of Sections 1 and 2 for the licensed customer only.
+- Automatic Termination: Any violation of Section 1, Section 2, or Section 3
+  immediately and automatically terminates all rights granted to you under this
+  License without notice. Upon termination, you must immediately cease all use
+  of the Software and destroy all copies in your possession or control.
+- Severability: If any provision of this License is held unenforceable under
+  applicable law, that provision will be enforced to the maximum extent
+  permissible and the remaining provisions will remain in full force and effect.

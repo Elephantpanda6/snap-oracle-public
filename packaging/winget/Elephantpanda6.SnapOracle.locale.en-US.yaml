@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: Elephantpanda6.SnapOracle
+PackageVersion: 0.4.0
+PackageLocale: en-US
+Publisher: Snap-Oracle Maintainers
+PublisherUrl: https://github.com/Elephantpanda6/snap-oracle-public
+PublisherSupportUrl: https://github.com/Elephantpanda6/snap-oracle-public/issues
+PackageName: Snap-Oracle
+PackageUrl: https://github.com/Elephantpanda6/snap-oracle-public
+License: Proprietary (Free Community Binary Tier / Paid Commercial License)
+LicenseUrl: https://github.com/Elephantpanda6/snap-oracle-public/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Elephantpanda6
+CopyrightUrl: https://github.com/Elephantpanda6/snap-oracle-public/blob/main/LICENSE
+ShortDescription: ARM64-first cross-OS migration CI gate, container/archive binary auditor, SBOM/VEX extractor & snapshot fuzzer.
+Description: >-
+  Snap-Oracle audits PE32+/ARM64EC/ELF64/Mach-O binaries, OCI container tarballs,
+  Android APK/AAB packages, JAR/WHL/ASAR archives, Dockerfiles, and C/C++/Rust/Zig
+  codebases for x86-64 to ARM64 migration readiness, 4K/16K/64K page alignment,
+  PAC/BTI/RELRO/CFG/MTE hardening, SVE2/SME2 silicon compatibility, and EU CRA
+  CycloneDX/SPDX SBOM + offline CVE/VEX compliance. Distributed as an official
+  signed binary with a Free Community Tier for personal/academic/local evaluation
+  and Paid Commercial offline Ed25519 Team/Enterprise tiers (zero phone-home).
+Moniker: snap-oracle
+Tags:
+  - arm64
+  - aarch64
+  - security
+  - sbom
+  - vex
+  - sarif
+  - fuzzer
+  - devsecops
+  - snapdragon
+ReleaseNotesUrl: https://github.com/Elephantpanda6/snap-oracle-public/releases/tag/v0.4.0
+PurchaseUrl: https://github.com/Elephantpanda6/snap-oracle-public/blob/main/COMMERCIAL_LICENSE.md
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
