@@ -7,13 +7,13 @@
     snap-oracle.exe safely into %LOCALAPPDATA%\Programs\Snap-Oracle, and updates
     the current user's PATH.
 .EXAMPLE
-    irm https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/packaging/dist-repo/install.ps1 | iex
+    irm https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/install.ps1 | iex
 .EXAMPLE
-    $env:SNAP_ORACLE_VERSION = "v0.4.0"; .\install.ps1
+    $env:SNAP_ORACLE_VERSION = "v0.9.0-rc1"; .\install.ps1
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = $(if ($env:SNAP_ORACLE_VERSION) { $env:SNAP_ORACLE_VERSION } else { "v0.4.0" }),
+    [string]$Version = $(if ($env:SNAP_ORACLE_VERSION) { $env:SNAP_ORACLE_VERSION } else { "v0.9.0-rc1" }),
     [string]$InstallDir = $(if ($env:SNAP_ORACLE_INSTALL_DIR) { $env:SNAP_ORACLE_INSTALL_DIR } else { "" }),
     [string]$Repo = $(if ($env:SNAP_ORACLE_REPO) { $env:SNAP_ORACLE_REPO } else { "Elephantpanda6/snap-oracle-public" }),
     [switch]$NoPathUpdate
@@ -104,8 +104,8 @@ param(
         }
     }
 
-    # Validate repository slug
-    if ($Repo -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') {
+    # Validate repository slug (use \z so trailing newlines are rejected)
+    if ($Repo -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\z') {
         throw "Invalid repository slug '$Repo'."
     }
 
@@ -124,10 +124,17 @@ param(
         throw "Drive-relative InstallDir '$InstallDir' is not supported; supply a full or CWD-relative path."
     }
 
-    $InstallDir = if ([System.IO.Path]::IsPathRooted($InstallDir)) {
+    $cwdLoc = Get-Location
+    if ($cwdLoc.Provider.Name -ne "FileSystem") {
+        throw "Current location '$($cwdLoc.Path)' is not on the FileSystem provider."
+    }
+    $cwdPath = $cwdLoc.ProviderPath
+    $InstallDir = if ($InstallDir -match '^[\\/][^\\/]') {
+        [System.IO.Path]::GetFullPath((Join-Path ([System.IO.Path]::GetPathRoot($cwdPath)) $InstallDir.TrimStart('\', '/')))
+    } elseif ([System.IO.Path]::IsPathRooted($InstallDir)) {
         [System.IO.Path]::GetFullPath($InstallDir)
     } else {
-        [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $InstallDir))
+        [System.IO.Path]::GetFullPath((Join-Path $cwdPath $InstallDir))
     }
 
     $driveRoot = [System.IO.Path]::GetPathRoot($InstallDir)
@@ -145,8 +152,8 @@ param(
         $Version = "v$Version"
     }
 
-    if ($Version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$') {
-        throw "Invalid release version '$Version'. Expected a release tag such as v0.4.0 or 'latest'."
+    if ($Version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?\z') {
+        throw "Invalid release version '$Version'. Expected a release tag such as v0.9.0-rc1 or 'latest'."
     }
     $Ver = $Version.Substring(1)
 
@@ -173,7 +180,7 @@ param(
 
         # Parse SHA256SUMS.txt fail-closed (require exactly one matching 64-hex entry)
         $MatchingHashes = @()
-        foreach ($line in (Get-Content -Path $SumsPath -Encoding UTF8)) {
+        foreach ($line in (Get-Content -LiteralPath $SumsPath -Encoding UTF8)) {
             $trimmed = $line.Trim()
             if ([string]::IsNullOrEmpty($trimmed)) { continue }
             if ($trimmed -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
@@ -190,7 +197,7 @@ param(
         }
 
         $ExpectedSha = $MatchingHashes[0]
-        $ActualSha = (Get-FileHash -Path $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $ActualSha = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
 
         if ($ActualSha -ne $ExpectedSha) {
             throw "SHA-256 verification FAILED for $Asset! Expected $ExpectedSha, got $ActualSha."
@@ -216,7 +223,10 @@ param(
                     $stagePath = "$destPath.tmp.$PID"
                     try {
                         [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $stagePath, $true)
-                        Move-Item -Path $stagePath -Destination $destPath -Force
+                        Move-Item -LiteralPath $stagePath -Destination $destPath -Force
+                        if (-not (Test-Path -LiteralPath $destPath -PathType Leaf)) {
+                            throw "Failed to install '$($entry.Name)' to '$destPath'."
+                        }
                     } finally {
                         if (Test-Path -LiteralPath $stagePath) {
                             Remove-Item -LiteralPath $stagePath -Force -ErrorAction SilentlyContinue

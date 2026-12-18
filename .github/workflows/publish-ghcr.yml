@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Published release version without leading v (e.g. 0.4.0)"
+        description: "Published release version without leading v (e.g. 0.9.0-rc1)"
         required: true
-        default: "0.4.0"
+        default: "0.9.0-rc1"
 
 permissions:
   contents: read
@@ -59,7 +59,9 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Download & SHA-256 Verify Official Musl Static Binaries
+      - uses: sigstore/cosign-installer@v3
+
+      - name: Download, Cosign-Verify & SHA-256 Verify Official Musl Static Binaries
         env:
           VER: ${{ steps.meta.outputs.version }}
           REPO: ${{ github.repository }}
@@ -70,14 +72,40 @@ jobs:
           mkdir -p "${STAGE_TMP}" dist-docker/linux/arm64 dist-docker/linux/amd64
 
           BASE_URL="https://github.com/${REPO}/releases/download/v${VER}"
-          curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/SHA256SUMS.txt" -o "${STAGE_TMP}/SHA256SUMS.txt"
+
+          fetch_with_retry() {
+            local url="$1"
+            local out="$2"
+            local attempt=1
+            while [ "${attempt}" -le 12 ]; do
+              if curl -fsSL --proto '=https' --tlsv1.2 "${url}" -o "${out}"; then
+                return 0
+              fi
+              echo "Attempt ${attempt}/12 failed for ${url}; retrying in 10s (waiting for release asset upload)..."
+              sleep 10
+              attempt=$((attempt + 1))
+            done
+            echo "::error::Failed to download ${url} after 12 attempts."
+            return 1
+          }
+
+          fetch_with_retry "${BASE_URL}/SHA256SUMS.txt" "${STAGE_TMP}/SHA256SUMS.txt"
+          fetch_with_retry "${BASE_URL}/SHA256SUMS.txt.sigstore.json" "${STAGE_TMP}/SHA256SUMS.txt.sigstore.json"
+
+          VER_RE="${VER//./\\.}"
+          cosign verify-blob \
+            --bundle "${STAGE_TMP}/SHA256SUMS.txt.sigstore.json" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            --certificate-identity-regexp "^https://github\\.com/Elephantpanda6/snap-oracle(-private)?/\\.github/workflows/release\\.yml@refs/tags/v${VER_RE}$" \
+            "${STAGE_TMP}/SHA256SUMS.txt"
+          echo "Verified Cosign signature bundle on SHA256SUMS.txt (v${VER})."
 
           verify_and_extract() {
             local zig_arch="$1"
             local docker_arch="$2"
             local asset="snap-oracle-${VER}-linux-${zig_arch}-musl-static.tar.gz"
 
-            curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/${asset}" -o "${STAGE_TMP}/${asset}"
+            fetch_with_retry "${BASE_URL}/${asset}" "${STAGE_TMP}/${asset}"
 
             local expected
             expected="$(awk -v asset="${asset}" '
@@ -100,7 +128,7 @@ jobs:
             fi
 
             local actual
-            actual="$(sha256sum "${STAGE_TMP}/${asset}" | awk '{print tolower($1)}')"
+            actual="$(sha256sum < "${STAGE_TMP}/${asset}" | awk '{print tolower($1)}')"
             if [ "${expected}" != "${actual}" ]; then
               echo "::error::SHA-256 mismatch for ${asset}: expected ${expected}, got ${actual}"
               exit 1
@@ -121,22 +149,20 @@ jobs:
           verify_and_extract aarch64 arm64
           verify_and_extract x86_64 amd64
 
-          cat > "${RUNNER_TEMP}/Dockerfile.alpine" <<EOF
-          FROM alpine:3.21
+          cat > "${RUNNER_TEMP}/Dockerfile.scratch" <<EOF
+          FROM scratch
 
           ARG TARGETARCH=arm64
           ARG BIN_PREFIX=dist-docker/linux
-          LABEL org.opencontainers.image.title="Snap-Oracle Static CI Gate (Alpine/musl)" \
-                org.opencontainers.image.description="Zero-dependency static musl ARM64 Migration, Archive/OCI Scanner & Compliance CI Gate" \
+          LABEL org.opencontainers.image.title="Snap-Oracle Static CI Gate (Scratch/musl)" \
+                org.opencontainers.image.description="Zero-dependency static musl ARM64 Migration, Streaming OCI & Post-Rosetta Readiness Gate" \
                 org.opencontainers.image.source="https://github.com/${REPO}" \
                 org.opencontainers.image.licenses="Proprietary — Free Community Binary + Paid Commercial License"
 
-          RUN adduser -D -u 10001 snaporacle
           COPY \${BIN_PREFIX}/\${TARGETARCH}/snap-oracle-musl /usr/local/bin/snap-oracle
           COPY LICENSE COMMERCIAL_LICENSE.md /usr/share/licenses/snap-oracle/
-          RUN chmod 0755 /usr/local/bin/snap-oracle && mkdir -p /workspace && chown 10001:0 /workspace && chmod 0775 /workspace
 
-          USER 10001
+          USER 65532:65532
           WORKDIR /workspace
           ENTRYPOINT ["/usr/local/bin/snap-oracle"]
           CMD ["--help"]
@@ -155,14 +181,13 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ${{ runner.temp }}/Dockerfile.alpine
+          file: ${{ runner.temp }}/Dockerfile.scratch
           platforms: linux/arm64,linux/amd64
           push: true
           build-args: |
             BIN_PREFIX=dist-docker/linux
           tags: ${{ steps.meta.outputs.tags }}
 
-      - uses: sigstore/cosign-installer@v3
       - name: Cosign Sign GHCR Multi-Arch Digest
         env:
           IMAGE_NAME: ${{ steps.meta.outputs.image }}

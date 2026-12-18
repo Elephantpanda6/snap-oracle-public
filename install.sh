@@ -1,15 +1,19 @@
 #!/usr/bin/env sh
 # Snap-Oracle Zero-Dependency POSIX Installer (Linux arm64/x86_64 glibc 2.28 or musl static, macOS Universal2)
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/packaging/dist-repo/install.sh | sh
-#   SNAP_ORACLE_VERSION=v0.4.0 sh install.sh
+#   curl -fsSL https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/install.sh | sh
+#   SNAP_ORACLE_VERSION=v0.9.0-rc1 sh install.sh
 #   SNAP_ORACLE_VERSION=latest SNAP_ORACLE_INSTALL_DIR="$HOME/.local/bin" sh install.sh
 
 set -eu
 
 REPO="${SNAP_ORACLE_REPO:-Elephantpanda6/snap-oracle-public}"
-VERSION="${SNAP_ORACLE_VERSION:-v0.4.0}"
-INSTALL_DIR="${SNAP_ORACLE_INSTALL_DIR:-${HOME}/.local/bin}"
+VERSION="${SNAP_ORACLE_VERSION:-v0.9.0-rc1}"
+INSTALL_DIR="${SNAP_ORACLE_INSTALL_DIR:-}"
+INSTALL_DIR_SET=0
+if [ "${SNAP_ORACLE_INSTALL_DIR+set}" = "set" ]; then
+  INSTALL_DIR_SET=1
+fi
 LIBC_OVERRIDE="${SNAP_ORACLE_LIBC:-auto}"
 
 usage() {
@@ -17,14 +21,14 @@ usage() {
 Snap-Oracle Installer (Linux arm64/x86_64 & macOS Universal2)
 
 Options:
-  --version <vX.Y.Z|latest>  Release version to install (default: v0.4.0 or $SNAP_ORACLE_VERSION)
+  --version <vX.Y.Z|latest>  Release version to install (default: v0.9.0-rc1 or $SNAP_ORACLE_VERSION)
   --install-dir <dir>        Installation directory (default: ~/.local/bin or $SNAP_ORACLE_INSTALL_DIR)
   --musl                     Force Linux static musl binary
   --gnu                      Force Linux glibc 2.28 binary
   -h, --help                 Show this help message
 
 Environment variables:
-  SNAP_ORACLE_VERSION        Release tag (e.g. v0.4.0) or "latest"
+  SNAP_ORACLE_VERSION        Release tag (e.g. v0.9.0-rc1) or "latest"
   SNAP_ORACLE_INSTALL_DIR    Target directory for the snap-oracle binary
   SNAP_ORACLE_LIBC           auto (default), gnu, or musl
   SNAP_ORACLE_REPO           GitHub repository (default: Elephantpanda6/snap-oracle-public)
@@ -50,6 +54,7 @@ while [ "$#" -gt 0 ]; do
     --install-dir)
       [ "$#" -ge 2 ] || die "--install-dir requires an argument"
       INSTALL_DIR="$2"
+      INSTALL_DIR_SET=1
       shift 2
       ;;
     --musl)
@@ -70,8 +75,20 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# Validate repository slug
-printf '%s' "${REPO}" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' \
+# Resolve and validate install directory after parsing CLI flags (allows --help without $HOME)
+if [ "${INSTALL_DIR_SET}" -eq 1 ]; then
+  if [ -z "$(printf '%s' "${INSTALL_DIR}" | tr -d ' \t\r\n')" ]; then
+    die "--install-dir / SNAP_ORACLE_INSTALL_DIR must not be empty or whitespace"
+  fi
+else
+  if [ -z "${HOME:-}" ]; then
+    die "HOME is unset or empty; specify --install-dir <dir> or SNAP_ORACLE_INSTALL_DIR."
+  fi
+  INSTALL_DIR="${HOME}/.local/bin"
+fi
+
+# Validate repository slug (reject embedded newlines as well as invalid characters)
+printf '%s' "${REPO}" | awk 'END { exit !(NR == 1 && $0 ~ /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/) }' \
   || die "Invalid SNAP_ORACLE_REPO='${REPO}'"
 
 # Detect HTTP downloader
@@ -172,11 +189,11 @@ detect_linux_flavor() {
 compute_sha256() {
   _file="$1"
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "${_file}" | awk '{print tolower($1)}'
+    sha256sum < "${_file}" | awk '{print tolower($1)}'
   elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "${_file}" | awk '{print tolower($1)}'
+    shasum -a 256 < "${_file}" | awk '{print tolower($1)}'
   elif command -v openssl >/dev/null 2>&1; then
-    openssl dgst -sha256 "${_file}" | awk '{print tolower($NF)}'
+    openssl dgst -sha256 < "${_file}" | awk '{print tolower($NF)}'
   else
     die "No SHA-256 verification tool found (need sha256sum, shasum, or openssl)."
   fi
@@ -191,9 +208,9 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-trap 'trap - HUP; kill -s HUP $$' HUP
-trap 'trap - INT; kill -s INT $$' INT
-trap 'trap - TERM; kill -s TERM $$' TERM
+trap 'trap - EXIT HUP INT TERM; cleanup; kill -s HUP $$' HUP
+trap 'trap - EXIT HUP INT TERM; cleanup; kill -s INT $$' INT
+trap 'trap - EXIT HUP INT TERM; cleanup; kill -s TERM $$' TERM
 
 # Resolve & validate version tag
 if [ "${VERSION}" = "latest" ]; then
@@ -206,8 +223,8 @@ else
   esac
 fi
 
-printf '%s' "${VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$' \
-  || die "Invalid release version '${VERSION}'. Expected a tag such as v0.4.0 or 'latest'."
+printf '%s' "${VERSION}" | awk 'END { exit !(NR == 1 && $0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$/) }' \
+  || die "Invalid release version '${VERSION}'. Expected a tag such as v0.9.0-rc1 or 'latest'."
 VER="${VERSION#v}"
 
 # Detect platform and target archive

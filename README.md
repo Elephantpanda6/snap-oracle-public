@@ -1,226 +1,138 @@
-# Snap-Oracle
+# Snap-Oracle (`v0.9.0-rc1` — Release Candidate)
 
-**ARM64-First Cross-OS Migration Gate, Binary Security Auditor, Differential Verification Engine & Snapshot Fuzzer** (`v0.4.0-arm64`).
+**Cross-OS ARM64 Binary, Container, Bundle & Cross-Arch Parity Gate** *(Release Candidate)*.
 
-`snap-oracle` is a single, dependency-free compiled binary built natively for the full modern ARM64 ecosystem — **Windows on ARM64 (`0xAA64` / `ARM64EC` / `ARM64X`)**, **Multi-Distribution Linux AArch64 (`ELF64`, glibc 2.28+ & static musl)**, **Apple Silicon macOS (`Mach-O arm64` / `arm64e` / Universal2 Fat)**, and **Android 15/16+ (16 KB ELF)** — with full x86_64 host compatibility for cross-auditing and CI/CD migration pipelines.
+`snap-oracle` is a single, dependency-free compiled binary built natively for **Windows (`ARM64` & `x64`)**, **Linux (`AArch64` & `x86_64`, glibc 2.28+ & static musl)**, and **macOS (`Universal2 arm64 + x86_64`)**. It audits compiled binaries (PE32+/ELF64/Mach-O/Fat + legacy 32-bit detection), streaming multi-GB OCI containers (`.tar`/`.tar.gz`/`.tar.zst`/`.tar.xz` with whiteouts & layer attribution), macOS Post-Rosetta 2 bundles (`.app`/`.pkg`/`.dmg`), Windows `.msix`/`.msi` & ARM64EC/ARM64X/drivers/`.NET` P/Invoke, Electron `.asar` + `app.asar.unpacked/`, Android `.apk`/`.aab` (`zipalign -P 16`), Dockerfiles, build configs, source trees, and cross-arch (`x86_64` vs `ARM64`) behavioral parity in one fast CLI.
 
----
-
-## Why Snap-Oracle
-
-Most x86-64 → ARM64 migration advisors stop at source-code greps. Real enterprise migrations break inside **compiled binaries, vendor DLLs/SOs, container layers, page-size boundaries, and microarchitectural ISA differences**. `snap-oracle` bridges both worlds in one native binary:
-
-- **Static x86-64 → ARM64 Migration & Compliance Gates**: Audits PE32+/ARM64EC, ELF64, and Mach-O/Fat binaries, **nested containers & archives** (OCI `.tar`, Android `.apk`/`.aab`, JVM `.jar`/`.war`/`.aar`, Python `.whl`, Electron `.asar`, `.zip`, `.tar.gz`), **Dockerfiles & build manifests** (`CMakeLists.txt`, `.vcxproj`, `Makefile`, `Cargo.toml`, `requirements.txt`, `package.json`), and C/C++/Rust/Zig source trees for architecture mismatches, 4K/16K/64K page readiness, glibc/musl ABI drift, PAC/BTI/CFG/RELRO/Annobin/MTE hardening, SVE2 vs. SME2 silicon traps, AVX/SSE vectorization gaps, and **EU CRA-ready CycloneDX/SPDX SBOM + offline OSV/NVD CVE & VEX**.
-- **Zero-Source Binary Snapshot Fuzzing & Differential Testing**: Parses binaries directly, recovers recursive-descent AArch64/x64 basic-block CFGs, arms OS-native one-shot coverage traps (`brk #0xF000` on Windows ARM64, `brk #0` on Linux/macOS ARM64, `int3` on x64), resets both input arenas (`MEM_WRITE_WATCH` / dirty-page restore) and writable `.data`/`.bss` sections, and extracts magic constants straight from AArch64 `MOVZ`/`MOVK`/`CMP` instructions.
+> **Pre-1.0 Honesty & Scope Notice:** Snap-Oracle `v0.9.0-rc1` is a Release Candidate heading toward `v1.0.0`. Core static checks, **SARIF 2.1.0, JUnit XML, GitHub Actions annotations (`gha`), CI runs on community presets, and CycloneDX 1.6 / SPDX 2.3 SBOM exports are FREE in the Community Tier** with no license key required. See [Known Limitations (Pre-1.0 RC)](#known-limitations-pre-10-rc) and [SECURITY.md](SECURITY.md) before deploying in production pipelines.
 
 ---
 
-## Installation (Official Signed Binaries)
+## Installation
 
-Official releases are distributed as stripped, SHA-256 verified, Cosign-signed, and SLSA-attested binaries via [GitHub Releases](https://github.com/Elephantpanda6/snap-oracle-public/releases).
+Release archives are published via [GitHub Releases](https://github.com/Elephantpanda6/snap-oracle-public/releases) with `SHA256SUMS.txt` and keyless Sigstore Cosign checksum bundles (`SHA256SUMS.txt.sigstore.json`).
 
-### 1. One-Line Installers (Recommended — SHA-256 Verified)
+### 1. Install Scripts (SHA-256 Verified)
 
-**Linux (glibc 2.28 / static musl, `arm64` & `x86_64`) & macOS (Universal2)** — [packaging/dist-repo/install.sh](packaging/dist-repo/install.sh):
+**Linux (`arm64` & `x86_64`, glibc 2.28 / static musl) & macOS (`Universal2`):**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/packaging/dist-repo/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/install.sh | sh
 ```
 
-**Windows (`ARM64` & `x64`, PowerShell)** — [packaging/dist-repo/install.ps1](packaging/dist-repo/install.ps1):
+**Windows (`ARM64` & `x64`, PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/packaging/dist-repo/install.ps1 | iex
+irm https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/install.ps1 | iex
 ```
 
-Pin a specific version with `SNAP_ORACLE_VERSION=v0.4.0`. Both installers verify the downloaded archive against `SHA256SUMS.txt` before installing.
+Pin a specific release tag with `SNAP_ORACLE_VERSION=v0.9.0-rc1`. Always verify Cosign checksum signatures in security-sensitive pipelines (see [SECURITY.md](SECURITY.md)).
 
-### 2. Package Managers & Native Linux Packages
+### 2. Multi-Arch Container Image (GHCR)
 
-- **Homebrew (macOS Universal2 & Linux ARM64/x64)** — [packaging/homebrew/snap-oracle.rb](packaging/homebrew/snap-oracle.rb) *(release-stamped SHA-256 checksums are attached to each GitHub Release and copied into the tagged public distribution repo)*:
-  ```bash
-  curl -fsSLO https://raw.githubusercontent.com/Elephantpanda6/snap-oracle-public/main/packaging/homebrew/snap-oracle.rb
-  HOMEBREW_NO_INSTALL_FROM_API=1 brew install --formula ./snap-oracle.rb
-  ```
-- **WinGet (Windows ARM64 & x64)** — [packaging/winget/Elephantpanda6.SnapOracle.yaml](packaging/winget/Elephantpanda6.SnapOracle.yaml) *(once accepted into `microsoft/winget-pkgs`; for local testing with the release-stamped manifests, use `winget install --manifest <dir>`)*:
-  ```powershell
-  winget install Elephantpanda6.SnapOracle
-  ```
-- **Native `.deb`, `.rpm`, and `.apk` Packages** (from [GitHub Releases](https://github.com/Elephantpanda6/snap-oracle-public/releases)):
-  ```bash
-  # Debian / Ubuntu (arm64 or amd64)
-  sudo dpkg -i snap-oracle_0.4.0_arm64.deb
-
-  # RHEL / Rocky / Fedora / Amazon Linux 2023 / SLES (aarch64 or x86_64)
-  sudo rpm -i snap-oracle-0.4.0-1.aarch64.rpm
-
-  # Alpine Linux (aarch64 or x86_64)
-  sudo apk add --allow-untrusted snap-oracle_0.4.0_aarch64.apk
-  ```
-
-### 3. Multi-Arch Container Image (GHCR)
-
-Published for both `linux/arm64` and `linux/amd64` with keyless Cosign digest signatures:
+Published for `linux/arm64` and `linux/amd64` with keyless Cosign digest signatures:
 ```bash
-# Free Community local hardware/binary inspection
-docker run --rm -v "$PWD:/work" ghcr.io/elephantpanda6/snap-oracle-public:v0.4.0 hwinfo
-
-# Commercial CI/CD gate with offline Ed25519 license (match host UID/GID when writing to a bind mount)
-docker run --rm -u "$(id -u):$(id -g)" -e SNAP_ORACLE_LICENSE="$SNAP_ORACLE_LICENSE" -v "$PWD:/work" \
-  ghcr.io/elephantpanda6/snap-oracle-public:v0.4.0 check /work --distro rhel9-64k --format sarif --out /work/gate.sarif
+# Free Community readiness gate with SARIF export
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" \
+  ghcr.io/elephantpanda6/snap-oracle-public:v0.9.0-rc1 \
+  check /work/dist /work/src --distro ubuntu-24.04-lts --format sarif --out /work/gate.sarif
 ```
 
-### 4. Drop-in GitHub Action
+### 3. Drop-In GitHub Action
 
-Runs the official verified release binary with mandatory `SHA256SUMS.txt` verification ([action.yml](action.yml)):
 ```yaml
-- uses: Elephantpanda6/snap-oracle-public@v0.4.0
-  with:
-    target: ./dist/app.apk ./src
-    distro: android-15-16k
-    format: sarif
-    out: snap-oracle.sarif
-    fail-on: high
-    upload-sarif: true
-    license: ${{ secrets.SNAP_ORACLE_LICENSE }}
+permissions:
+  contents: read
+  security-events: write
+
+steps:
+  - uses: actions/checkout@v4
+  - uses: Elephantpanda6/snap-oracle-public@v0.9.0-rc1
+    with:
+      target: |
+        ./dist
+        ./src
+      distro: android-15-16k
+      format: sarif
+      out: snap-oracle.sarif
+      fail-on: high
+      upload-sarif: true
 ```
 
-### 5. Supply-Chain Integrity Verification (Cosign + SLSA)
+### 4. Native Linux Packages (Preview Release Assets)
 
-Every release ships `SHA256SUMS.txt`, keyless Sigstore Cosign signature bundle (`SHA256SUMS.txt.sigstore.json`), GitHub SLSA Build Provenance attestations, and a CycloneDX release SBOM:
-```bash
-cosign verify-blob --bundle SHA256SUMS.txt.sigstore.json \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github\.com/Elephantpanda6/' \
-  SHA256SUMS.txt
-sha256sum -c --ignore-missing SHA256SUMS.txt
-gh attestation verify snap-oracle-0.4.0-linux-aarch64-musl-static.tar.gz --owner Elephantpanda6
-```
+`.deb`, `.rpm`, and `.apk` assets are attached to [GitHub Releases](https://github.com/Elephantpanda6/snap-oracle-public/releases). Verify `SHA256SUMS.txt` and `SHA256SUMS.txt.sigstore.json` before installing (hosted GPG-signed APT/DNF/APK repositories and official Homebrew Tap / WinGet publishing are planned for `v0.7.0`).
 
 ---
 
 ## Free Community Tier vs. Paid Commercial Features
 
-Snap-Oracle uses a **Closed Binary + Free Community Tier** licensing model with **zero-phone-home offline Ed25519 license verification** (`SNAP_ORACLE_LICENSE`, `--license <file>`, 14-day offline grace period, fail-closed exit code `3`). Running `snap-oracle check` inside CI (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `TF_BUILD`, `JENKINS_URL`) enforces a commercial license by default unless `SNAP_ORACLE_COMMUNITY_CI=1` is set for non-commercial `text`/`json` runs on community presets. See [LICENSE](LICENSE) and [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) for complete terms.
+Snap-Oracle uses a **Closed-Binary + Free Community Tier** model with **zero-phone-home offline Ed25519 license verification** (see [LICENSE](LICENSE) and [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)):
 
-| Feature Area | Community (Free Binary) | Team / Pro (Paid Key) | Organization / Enterprise (Paid Key) |
-|---|---|---|---|
-| **Intended Use** | Personal, academic, non-profit & local evaluation | Commercial teams, product QA & automated CI/CD | Corporate fleets, air-gapped & regulated CI/CD |
-| **Hardware & Discovery** (`hwinfo`, `profiles`, `distros`) | Included | Included | Included |
-| **Local Binary & Source Audits** (`inspect`, `audit`, `harden`, `pagesize`, `deps`, `perf-advise`, `portscan`) | Included (local) | Included (commercial + CI) | Included (commercial + CI) |
-| **Basic SBOM** (`sbom` text / CycloneDX / SPDX) | Included | Included | Included |
-| **Local `check` (`text` / `json`) & Single-Worker Fuzzing** (`fuzz --jobs 1`, `replay`, `triage`, `sym`, `bench`) | Included (local) | Included (+ multi-worker `--jobs N`) | Included (+ multi-worker `--jobs N`) |
-| **Automated CI/CD Gates & Exports** (`sarif`, `junit`, `gha`, `check` in CI without `SNAP_ORACLE_COMMUNITY_CI=1`, `ci gate`) | — | Included | Included |
-| **OCI Container & Commercial Archive Gates** (`archive-scan` on OCI `.tar` images/layers, CI exports, or enterprise presets) | Local `.apk`/`.whl`/`.asar` (`text`/`json`) | Included (all OCI + CI gates) | Included (all OCI + CI gates) |
-| **Commercial Linux `--distro` Presets** (`rhel9-64k`, `rhel8-64k`, `ol9-64k`, `al2023-graviton`, `gcp-axion`, `azurelinux-cobalt`, `sles15-sp6`) | — | Included | Included |
-| **Policy Enforcement & Governance** (`ci gate`, CI `check`, enterprise preset policy checks) | Local `baseline` & local `check` (`text`/`json`) | Included (automated CI gates) | Included (automated CI gates) |
-| **EU CRA Offline CVE & CycloneDX VEX** (`sbom --vuln-db`, `--vex-out`, `--vex-policy`, `--format vex`) | — | — | Included |
-| **Air-Gapped Multi-Arch Bundles, Custom Silicon Profiles & SLA** | — | — | Included |
-
----
-
-## Key Capabilities
-
-### 1. Native Multi-OS & Multi-Distribution Linux Coverage
-- **Windows on ARM64 (`aarch64-windows-gnu`)**: PE32+ `0xAA64`, `ARM64EC` (`0xA641`), and `ARM64X` CHPE metadata; 8-byte `.pdata`/`.xdata`; `brk #0xF000` (`0xD43E0000`); `_ARM64_NT_CONTEXT::Pc` rewind; `FlushInstructionCache` (Hyper-V VM safe); `MEM_WRITE_WATCH`; live `IsProcessorFeaturePresent` (`PF_ARM_SVE2`, `SME`, `SME2`, `I8MM`, `BF16`, `FP16`, `LSE2`) + CPU brand detection; P-core `SetProcessAffinityMask`.
-- **Multi-Distribution Linux AArch64 (`glibc 2.28+` & static `musl`)**:
-  - Verified across **9 open & commercial Linux distributions** (Debian 11/12, Ubuntu 24.04, Fedora 41, Rocky Linux 8, Red Hat UBI 9, Amazon Linux 2023, Microsoft Azure Linux 3.0, SUSE BCI 15.6, and Alpine 3.21 musl).
-  - Dual release builds: portable `glibc 2.28` PIE binary + fully static `musl` CI-gate binary.
-  - **12 Built-in `--distro` Compliance Presets** (`snap-oracle distros`): community presets (`ubuntu-24.04-lts`, `debian-12`, `fedora-asahi-16k`, `alpine-musl`, `android-15-16k`) and commercial enterprise presets (`rhel9-64k`, `rhel8-64k`, `ol9-64k`, `al2023-graviton`, `gcp-axion`, `azurelinux-cobalt`, `sles15-sp6`).
-  - Deep Linux ELF telemetry: `PT_INTERP` + `SHT_GNU_verneed` max `GLIBC_X.Y` / `ld-musl-*` checks (`SO-DEP-005`), `/proc/self/maps` Full-RELRO-safe snapshotting, W^X-clean `RX -> RW -> RX` patching with SELinux diagnostics, FDO `.note.package` PURLs (`pkg:rpm/...`, `pkg:deb/...`), Red Hat/Fedora Annobin `.gnu.build.attributes`, ARMv9 MTE `SEGV_MTESERR` triage (`SO-CRASH-008`), live `getauxval(AT_HWCAP/AT_HWCAP2)` (including `HWCAP2_SME2`), `/etc/os-release`, SELinux/AppArmor/FIPS detection, and `sched_setaffinity` P-core pinning.
-- **Apple Silicon macOS (`Universal2 arm64 + x86_64`)**: Mach-O 64-bit `arm64`/`arm64e` & Universal Fat unwrapping, `LC_FUNCTION_STARTS` ULEB128 decoding, 16 KB page alignment auditing, `sys_icache_invalidate`, live `sysctlbyname` (`machdep.cpu.brand_string` + `hw.optional.arm.FEAT_*`), and `QOS_CLASS_USER_INTERACTIVE` P/Super-core scheduling.
-
-### 2. Complete 2023–2026 ARM64 Laptop, Workstation & Cloud Fleet (18 Profiles)
-Live `hwinfo` probing, `--laptop` worker pinning, `audit` cross-silicon compatibility matrix, and `perf-advise` / `check` **`SO-PERF-006`** target-ISA gating across:
-- **Qualcomm Snapdragon X2 (3nm Oryon Gen 3, SVE2 + SME2, 80 TOPS)**: `snapdragon-x2-elite-extreme` (`X2E-96-100`, 18c 5.0 GHz), `snapdragon-x2-elite` (`X2E-88-100`), `snapdragon-x2-elite-12c` (`X2E-80-100`), `snapdragon-x2-plus` (`X2P-64-100` / `X2P-42-100`).
-- **Qualcomm Snapdragon X1 & Legacy WoA**: `snapdragon-x-elite`, `snapdragon-x-plus`, `snapdragon-x` (`X1-26-100`), `snapdragon-8cx-gen3` (`SC8280XP` / `SQ3`).
-- **Apple Silicon (16 KB Mach-O / Asahi Linux)**: `apple-m5-pro-max` (18c, 460 GB/s, SME2), `apple-m5` (10c, SME2), `apple-m3-m4` (M4 SME2), `apple-m1-m2`.
-- **NVIDIA N1 / N1X Grace-Blackwell Laptops**: `nvidia-n1x-spark` (20c Cortex-X925/A725 + Blackwell 48-SM, SVE2 without SME), `nvidia-n1-laptop` (18c, 45–80W TDP).
-- **MediaTek, Huawei & Cloud/CI ARM64**: `mediatek-kompanio-ultra` (`MT8196`, 50 TOPS, SVE2 + MTE), `huawei-kirin-x90` (`Hi9600`), `google-axion-c4a` (Google Cloud Axion C4A Neoverse V2), `ampere-neoverse-cloud` (AWS Graviton3/4, Azure Cobalt 100, AmpereOne, GitHub ARM64 runners).
-
-### 3. Unified ARM64 Migration, Security & Fuzzing Commands
-
-| Subcommand | Tier | Purpose |
+| Feature Area | Community (Free Binary — No Key Required) | Commercial Pro / Enterprise (Offline Ed25519 Key) |
 |---|---|---|
-| `hwinfo` / `profiles` / `distros` | Community (Free) | Live OS silicon/distro/LSM/FIPS capability probe, 18 ARM64 hardware profiles (`profiles <query>`), and 12 Linux/mobile compliance presets |
-| `inspect` / `audit` / `sym` | Community (Free) | PE32+/ELF64/Mach-O header/CFG parser, AArch64 ISA telemetry (PAC/BTI/LSE/RCPC/NEON/SVE/SME/DotProd/I8MM/BF16), 9-tier laptop matrix, C++ demangler & DWARF lines |
-| `deps` / `pagesize` / `harden` | Community (Free) | PE/ARM64EC/ELF (`SHT_GNU_verneed` `SO-DEP-005`)/Mach-O dependency closure, 4K/16K/64K kernel readiness, PE CFG/PAC/BTI & ELF PIE/RELRO/MTE/Annobin hardening |
-| `perf-advise` / `portscan` | Community (Free) | Scalar FP loops (`SO-PERF-001`), LL/SC vs. LSE (`SO-PERF-002`), SVE2/SME2/target-profile ISA gaps (`SO-PERF-006`); preprocessor-aware C/C++/Rust/Zig, Dockerfile (`SO-PORT-010`), CMake/MSBuild/Cargo (`SO-PORT-009`), & `requirements.txt`/`package.json` (`SO-PORT-011`) scan |
-| `check` | Community (local `text`/`json`) / Team (CI, SARIF/JUnit/GHA, enterprise presets) | Unified migration & compliance gate for binaries, archives/containers, and source/build trees driven by `.snap-oracle.json`, `--distro` / `--profile` presets, baselines & expiring waivers |
-| `archive-scan` | Community (local `.apk`/`.whl`/`.asar` `text`/`json`) / Team (OCI `.tar`, CI exports, enterprise presets) | Zero-dependency deep container & package scanner: OCI `.tar`/layers, Android `.apk`/`.aab` (16 KB + multi-ABI), JVM `.jar`/`.war`/`.aar`, Python `.whl`, and Electron `.asar` (`SO-ARC-001`/`002`) |
-| `sbom` | Community (basic SBOM) / Enterprise (`--vuln-db`, VEX) | CycloneDX 1.5, SPDX 2.3 & **CycloneDX VEX** JSON; PE `VS_VERSION_INFO`, Go `runtime/debug`, Rust `.dep-v0`, Mach-O `LC_BUILD_VERSION`, FDO `.note.package`, archive aggregation & **EU CRA offline OSV/NVD CVE/VEX** |
-| `fuzz` / `replay` / `diff` / `triage` / `bench` | Community (local `--jobs 1`) / Team (multi-worker & commercial) | One-shot trap coverage fuzzing, deterministic `.data`/`.bss` snapshot restore, `--bti-safe`, `--jobs N` pool, defensive CWE/MTE crash triage, DrCov/LCOV/HTML coverage (`cov`), set-cover `cmin`, reproducers (`gen`), hardware MAD `bench` |
-| `ci` / `baseline` / `license` | Team (`ci gate`) / Community (local `baseline`, `ci init`, `license status`, `terms`) | GitHub/GitLab/AzDO/Jenkins CI gate templates, baseline diffing, and zero-phone-home offline Ed25519 license verification |
+| **Local & CI Static Audits** (`check`, `inspect`, `audit`, `harden`, `pagesize`, `deps`, `perf-advise`, `portscan`) | Included (local & CI on community presets) | Included (+ enterprise Linux compliance presets) |
+| **CI Export Formats** (`text`, `json`, **SARIF 2.1.0**, **JUnit XML**, **GitHub Actions `gha`**) | **Included FREE** | Included |
+| **Package & Archive Auditing** (`.apk`, `.aab`, `.jar`/`.war`/`.aar`, `.whl`, `.asar`, `.zip`, `.tar.gz`) | Included (all formats incl. SARIF/JUnit) | Included |
+| **Binary SBOM Export** (`sbom` CycloneDX 1.6 / SPDX 2.3 / text with real UTC timestamps, FDO `.note.package`, Go stdlib/`replace`, OCI `dpkg`/`apk`) | Included *(pipe into Grype / Trivy / osv-scanner for CVE feeds)* | Included |
+| **Streaming Multi-GB OCI Container Gates** (`archive-scan` / `check` on `tar`/`gz`/`zst`/`xz` OCI images with whiteouts & layer attribution) | — | Included (`FEATURE_ARCHIVE_OCI`) |
+| **Enterprise Linux `--distro` Presets** (`rhel9-4k`, `rhel9-64k`, `rhel8-64k`, `ol9-64k`, `al2023-graviton`, `gcp-axion`, `azurelinux-cobalt`, `sles15-sp6`) | — | Included (`FEATURE_ENTERPRISE_DISTRO`) |
+| **Cross-Arch Differential Parity (`diff` ↔ `worker`)** | Local CLI/lib diff (`--mode cli\|lib`) | Remote Docker multi-arch (`--a-docker`/`--b-docker`) & SSH (`--b-ssh`) parity gates (`FEATURE_CROSS_ARCH_DIFF`) |
+| **Experimental Local Dynamic Tools** (`fuzz --jobs 1`, `replay`, `triage`, `cmin`, `cov`, `gen`, `bench`) | Included locally (`--jobs 1`) | Multi-worker `--jobs > 1` (`FEATURE_FUZZ_CMIN_TRIAGE`) |
 
 ---
 
-## Quick Usage
+## Core Commands
 
-### Free Community Tier (No License Key Required)
+| Subcommand | Status | Purpose |
+|---|---|---|
+| `check <bin\|arc\|dir>...` | Core | Unified readiness gate recursively scanning compiled binaries (64-bit & 32-bit), archives, and source/build files with auto-discovered `.snap-oracle.json` policies, context-stable baselines, and glob-scoped expiring waivers |
+| `archive-scan <archive\|bundle>...` | Core | Streams multi-GB `.tar`/`.tar.gz`/`.tar.zst`/`.tar.xz`/OCI containers (whiteouts + layer attribution), macOS `.app`/`.pkg` (XAR+`pbzx`+CPIO)/`.dmg` (`--rosetta-free`), Windows `.msix`/`.msi`, Electron `.asar` + `.asar.unpacked/`, Android `.apk`/`.aab`, `.jar`/`.whl` (fails closed with `SO-ARC-005`) |
+| `audit` / `inspect` / `sym` | Core | PE32+/ELF64/Mach-O/Fat headers (incl. stripped ELF `.eh_frame`, Mach-O `LC_MAIN`/`LC_DYLD_EXPORTS_TRIE`, real MSVC ARM64EC CHPE & ARM64X DVRT), AArch64 ISA telemetry, DWARF v2–v5 `file:line` resolution, and C++/Rust v0 demangling |
+| `pagesize` / `harden` / `deps` | Core | 4K/16K/64K page alignment (`PT_GNU_RELRO` + Android `.apk` `zipalign -P 16`), binary hardening (`PACIASP` implicit `BTI C`, Annobin, Mach-O codesign/entitlements, PE Authenticode/XFG/CET), and Windows ARM64EC/`.sys`/`.NET` P/Invoke/MSIX (`SO-WOA-001..004`), macOS Post-Rosetta (`SO-ROSETTA-001..002`), & ELF `DT_VERNEED`/`GLIBCXX`/`GLIBC_PRIVATE` checks |
+| `perf-advise` / `portscan` | Core | Dispatch-aware AArch64 ISA checks (`IFUNC`/`getauxval`/`sysctlbyname`), accurate x86-64 packed SIMD classification, `--profile-file <custom.json>`; C/C++/Rust/Zig/`.s`/`.asm`, `Dockerfile`, CMake/MSBuild/Cargo/Bazel/Meson/Makefile, and `requirements.txt`/`package.json` porting scan |
+| `sbom` | Core | Spec-valid CycloneDX 1.6 & SPDX 2.3 binary + container provenance (real UTC timestamps, PE `VS_VERSION_INFO`, Go stdlib/`replace`, Rust `.dep-v0`, FDO `.note.package`, OCI `dpkg`/`apk`, Mach-O `LC_BUILD_VERSION`, 90+ C/C++ signatures) |
+| `diff` / `worker` | Core | Cross-architecture (`x86_64` vs `ARM64`) differential parity gate over local CLI/lib, Docker multi-arch (`--a-docker`/`--b-docker`), or SSH (`--b-ssh`) with BLAKE3 output diffing, IEEE-754 `--ulp-tolerance`, `ddmin` auto-minimization, and `SO-DIFF-001` SARIF output |
+| `hwinfo` / `profiles` / `distros` / `rules` | Core | Live host capability probe, split Apple M1–M5 & cloud silicon profiles (`--profile-file` supported), Linux/mobile compliance presets, and built-in `snap-oracle rules [rule_id]` documentation catalog |
+| `report` / `baseline` / `ci` / `license` | Core | Format conversion (`sarif`/`junit`/`gha`/`json`/`text`), content-stable baselines, CI template init, and offline Ed25519 v1/v2 license verification (`kid`/`jti`/`nbf`/clock-rollback floor) |
+| `fuzz` / `replay` / `triage` / `cmin` / `cov` / `gen` / `bench` | **Experimental** | Experimental local dynamic fuzzing, Linux/macOS/Windows crash triage (incl. `REG_ERR`/`ESR_EL1` write/exec/BTI/MTE), coverage reporting, and corpus minimization |
 
-```bash
-# Probe live host ARM64 silicon, page-size, Linux distro/LSM/FIPS, and matched hardware profile
-snap-oracle hwinfo
-
-# List all 18 supported ARM64 laptop/cloud profiles (or inspect a specific SKU / alias)
-snap-oracle profiles
-snap-oracle profiles x2e-96-100
-snap-oracle profiles c4a
-
-# List all 12 built-in Linux & Android ARM64 compliance presets
-snap-oracle distros
-
-# Local ARM64 binary audit, dependency/page-size/hardening checks, performance advisor & portscan
-snap-oracle audit ./build/app.so
-snap-oracle deps ./build/app.so --glibc-max 2.34 --recursive
-snap-oracle pagesize ./build/app.so --targets 16k --fix-hints
-snap-oracle harden ./build/app.so --level strict
-snap-oracle perf-advise ./build/kernel.dll --profile nvidia-n1x-spark
-snap-oracle portscan ./src
-
-# Local community compliance check (text/json) & basic CycloneDX/SPDX SBOM
-snap-oracle check ./build/ --profile snapdragon-x2-elite-extreme --format text
-snap-oracle sbom ./build/app.so --format cyclonedx --out bom.cdx.json
-
-# Local single-worker snapshot fuzzing, replay, triage & coverage
-mkdir -p corp
-snap-oracle fuzz --target ./build/parser.dll --entry parse_packet --iters 100000 --corpus corp --laptop x2e-96-100 --bti-safe
-snap-oracle replay --target ./build/parser.dll --entry parse_packet --input crash_xxx.bin --minimize
-snap-oracle triage --target ./build/parser.dll --entry parse_packet --input crash_xxx.bin
-snap-oracle gen repro --target ./build/parser.dll --entry parse_packet --input crash_xxx.bin --lang c --out repro.c
-snap-oracle cov --target ./build/parser.dll --corpus corp --format drcov --out coverage.drcov
-```
-
-### Commercial Team / Pro & Organization / Enterprise (Offline Ed25519 Key)
+### Quick Examples
 
 ```bash
-# Verify your offline commercial license (zero network calls)
-export SNAP_ORACLE_LICENSE="<base64-or-json-license>"
-snap-oracle license status
+# Unified readiness gate on a build directory + source tree (SARIF output is FREE)
+snap-oracle check ./build ./src --distro ubuntu-24.04-lts --format sarif --out gate.sarif --fail-on high
 
-# Team / Pro: Unified CI gate with commercial RHEL 9 64K preset & SARIF 2.1.0 export
-snap-oracle check ./build/ ./src --distro rhel9-64k --format sarif --out rhel9-gate.sarif --fail-on high
+# Deep Android APK / Python wheel / Electron archive check
+snap-oracle archive-scan ./app-release.apk --distro android-15-16k --format text
 
-# Team / Pro: Deep OCI container & Android APK/AAB archive scanning
-snap-oracle archive-scan ./service-image.tar --distro gcp-axion --format sarif --out container.sarif --fail-on high
-snap-oracle archive-scan ./app-release.apk --distro android-15-16k --format sarif --out apk.sarif --fail-on high
+# Binary ISA telemetry & hardening audit as JSON
+snap-oracle audit ./build/libapp.so --format json
 
-# Organization / Enterprise: EU CRA offline OSV/NVD CVE matching & CycloneDX VEX
-snap-oracle sbom ./build/app.so --format cyclonedx \
-  --vuln-db ./osv.json --vex-policy ./vex.json --vex-out ./app.vex.json \
-  --out bom.cdx.json --fail-on high
+# Generate CycloneDX SBOM and pipe into Grype or Trivy for full CVE feeds
+snap-oracle sbom ./build/libapp.so --format cyclonedx --out bom.cdx.json
+grype sbom:./bom.cdx.json
+
+# Commercial: OCI container image gate with RHEL 9 64K preset
+export SNAP_ORACLE_LICENSE="<offline-ed25519-license>"
+snap-oracle archive-scan ./service-image.tar --distro rhel9-64k --format sarif --out container.sarif
 ```
 
 ---
 
-## Documentation & Strategy
+## Known Limitations (Pre-1.0 RC)
 
-- [docs/ARM64_ARCHITECTURE_AND_LAPTOPS.md](docs/ARM64_ARCHITECTURE_AND_LAPTOPS.md) — 18-profile ARM64 laptop & cloud hardware matrix, OS capability probing, and real-world use cases.
-- [docs/LINUX_DISTRIBUTION_EXPANSION_PLAN.md](docs/LINUX_DISTRIBUTION_EXPANSION_PLAN.md) — Multi-distribution open & commercial Linux architecture, ABI floors, packaging, and container verification matrix.
-- [docs/ARM64_ECOSYSTEM_MIGRATION_REPORT.md](docs/ARM64_ECOSYSTEM_MIGRATION_REPORT.md) — 2026–2028 x86-64 → ARM64 ecosystem demand report, market white-space analysis, and integrated Snap-Oracle development roadmap.
+We believe in transparent engineering documentation over marketing hype. In `v0.9.0-rc1`, be aware of these remaining pre-GA limitations:
+
+1. **OS Code Signing Certificates Pending GA:** Release checksums and `FROM scratch` GHCR images are Cosign-signed (`SHA256SUMS.txt.sigstore.json`), but Windows `.exe` binaries do not yet carry commercial Authenticode certificates and macOS Universal2 binaries are not yet Apple-notarized (planned for `v1.0.0` GA). See [SECURITY.md](SECURITY.md).
+2. **Compressed `.dmg` & `.msi` Require OS Extraction:** Uncompressed/streaming `.tar`/`.tar.gz`/`.tar.zst`/`.tar.xz`/OCI containers, macOS `.app` & `.pkg` (XAR+`pbzx`+CPIO), Windows `.msix`, Android `.apk`/`.aab`, and Electron `.asar` + `.asar.unpacked/` unpack natively offline. Encrypted/compressed Apple UDIF `.dmg` and Windows OLE2 `.msi` CAB streams fail closed with an actionable `SO-ARC-005` diagnostic rather than silently passing.
+3. **SBOM CVE Matching Is Experimental:** `sbom --vuln-db` only matches a local OSV JSON subset and does **not** parse NVD 2.0 feeds or distro backport epochs. Pipe `snap-oracle sbom --format cyclonedx` (CycloneDX 1.6) into **Grype**, **Trivy**, or **Google `osv-scanner`** for production CVE triage.
+4. **Windows PDB / macOS dSYM Debug Files:** DWARF v2–v5 `.debug_line` `file:line` resolution and C++/Rust v0 demangling work natively on embedded DWARF sections; external `.pdb` (MSF) and `.dSYM` bundle lookup is planned post-`1.0`.
+5. **Local `fuzz` Remains Experimental:** Local `fuzz` targets stateless `fn(ptr, len) -> u64` C entry points only (for complex stateful fuzzing, use **AFL++ Frida**, **LibAFL**, or **libFuzzer**). For cross-architecture behavioral parity on any CLI binary or container, use **`snap-oracle diff --mode cli`** or **`--a-docker` / `--b-docker`**.
 
 ---
 
-## License
+## Documentation & Security
 
-**Snap-Oracle Proprietary Software & Free Community Binary License** — Free Community Tier for personal, academic, non-profit, and local evaluation use on official compiled binaries; paid **Team / Pro** and **Organization / Enterprise** offline Ed25519 licenses required for commercial production, automated CI/CD gates, commercial Linux presets, deep OCI/archive gates, and EU CRA offline CVE/VEX workflows.
-
-See [LICENSE](LICENSE) and [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) for full proprietary terms, reverse-engineering prohibitions, offline Ed25519 verification details, authorized defensive-use requirements, and liability/indemnification disclaimers.
+- [SECURITY.md](SECURITY.md) — Vulnerability disclosure, zero-telemetry verification commands, and exact signing/Cosign status.
+- [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) — Community vs. Commercial tier matrix and offline Ed25519 license deployment.
+- [docs/ARM64_ARCHITECTURE_AND_LAPTOPS.md](docs/ARM64_ARCHITECTURE_AND_LAPTOPS.md) — ARM64 hardware profile reference and OS capability probing.
+- [LICENSE](LICENSE) — Proprietary Closed-Binary & Free Community License.
