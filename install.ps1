@@ -24,7 +24,8 @@ param(
         [string]$Version,
         [string]$InstallDir,
         [string]$Repo,
-        [bool]$NoPathUpdate
+        [bool]$NoPathUpdate,
+        [bool]$InstallDirBound
     )
 
     $ErrorActionPreference = "Stop"
@@ -86,6 +87,17 @@ param(
     }
 
     function Get-HostWindowsArch {
+        # Query unmasked OS registry value first (avoids Prism x64 emulation misdetection on ARM64 under PowerShell 5.1/.NET 4.8)
+        try {
+            $regArch = [string](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name 'PROCESSOR_ARCHITECTURE' -ErrorAction Stop).PROCESSOR_ARCHITECTURE
+            switch -Regex ($regArch.Trim()) {
+                '^ARM64$'       { return "aarch64" }
+                '^(AMD64|X64)$' { return "x86_64" }
+            }
+        } catch {
+            # Fallback to RuntimeInformation and environment variables below
+        }
+
         try {
             $osArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
             switch -Regex ($osArch) {
@@ -104,12 +116,19 @@ param(
         }
     }
 
-    # Validate repository slug (use \z so trailing newlines are rejected)
+    # Validate repository slug (use \z so trailing newlines are rejected; reject dot path segments)
     if ($Repo -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\z') {
+        throw "Invalid repository slug '$Repo'."
+    }
+    $repoParts = $Repo.Split('/')
+    if ($repoParts[0] -in @('.', '..') -or $repoParts[1] -in @('.', '..')) {
         throw "Invalid repository slug '$Repo'."
     }
 
     if ([string]::IsNullOrWhiteSpace($InstallDir)) {
+        if ($InstallDirBound) {
+            throw "-InstallDir cannot be empty or whitespace."
+        }
         if ($env:SNAP_ORACLE_INSTALL_DIR) {
             throw "SNAP_ORACLE_INSTALL_DIR cannot be whitespace."
         }
@@ -129,7 +148,7 @@ param(
         throw "Current location '$($cwdLoc.Path)' is not on the FileSystem provider."
     }
     $cwdPath = $cwdLoc.ProviderPath
-    $InstallDir = if ($InstallDir -match '^[\\/][^\\/]') {
+    $InstallDir = if ($InstallDir -match '^[\\/](?![\\/])') {
         [System.IO.Path]::GetFullPath((Join-Path ([System.IO.Path]::GetPathRoot($cwdPath)) $InstallDir.TrimStart('\', '/')))
     } elseif ([System.IO.Path]::IsPathRooted($InstallDir)) {
         [System.IO.Path]::GetFullPath($InstallDir)
@@ -152,7 +171,7 @@ param(
         $Version = "v$Version"
     }
 
-    if ($Version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?\z') {
+    if ($Version -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z') {
         throw "Invalid release version '$Version'. Expected a release tag such as v0.9.0-rc1 or 'latest'."
     }
     $Ver = $Version.Substring(1)
@@ -220,9 +239,9 @@ param(
                 }
                 if ($AllowedFiles -contains $entry.Name) {
                     $destPath = Join-Path $InstallDir $entry.Name
-                    $stagePath = "$destPath.tmp.$PID"
+                    $stagePath = "$destPath.tmp." + [System.Guid]::NewGuid().ToString("N")
                     try {
-                        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $stagePath, $true)
+                        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $stagePath, $false)
                         Move-Item -LiteralPath $stagePath -Destination $destPath -Force
                         if (-not (Test-Path -LiteralPath $destPath -PathType Leaf)) {
                             throw "Failed to install '$($entry.Name)' to '$destPath'."
@@ -317,4 +336,4 @@ param(
             Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
-} -Version $Version -InstallDir $InstallDir -Repo $Repo -NoPathUpdate ($NoPathUpdate.IsPresent)
+} -Version $Version -InstallDir $InstallDir -Repo $Repo -NoPathUpdate ($NoPathUpdate.IsPresent) -InstallDirBound ($PSBoundParameters.ContainsKey('InstallDir'))

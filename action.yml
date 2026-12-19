@@ -14,19 +14,19 @@ inputs:
     required: false
     default: "check"
   distro:
-    description: "Target Linux/mobile compliance preset (e.g. android-15-16k, ubuntu-24.04-lts, rhel9-64k, gcp-axion, al2023-graviton, alpine-musl)"
+    description: "Target Linux/mobile compliance preset (e.g. android-15-16k, ubuntu-24.04-lts, rhel9-64k, gcp-axion, al2023-graviton, alpine-musl). Supported commands: check, archive-scan."
     required: false
     default: ""
   profile:
-    description: "Target ARM64 hardware profile (e.g. snapdragon-x-elite, apple-m4, google-axion-c4a, aws-graviton4)"
+    description: "Target ARM64 hardware profile (e.g. snapdragon-x-elite, apple-m4, google-axion-c4a, aws-graviton4). Supported commands: check, archive-scan."
     required: false
     default: ""
   targets:
-    description: "Kernel page-size targets (e.g. 4k, 16k, 64k, or 16k,64k)"
+    description: "Kernel page-size targets (e.g. 4k, 16k, 64k, or 16k,64k). Supported commands: check, archive-scan, pagesize."
     required: false
     default: ""
   level:
-    description: "Optional hardening level override (baseline or strict). Leave empty to inherit the selected --distro preset or .snap-oracle.json policy."
+    description: "Optional hardening level override (baseline or strict). Leave empty to inherit the selected --distro preset or .snap-oracle.json policy. Supported commands: check, archive-scan, harden."
     required: false
     default: ""
   fail-on:
@@ -34,19 +34,19 @@ inputs:
     required: false
     default: ""
   config:
-    description: "Optional path to .snap-oracle.json policy file"
+    description: "Optional path to .snap-oracle.json policy file. Supported commands: check."
     required: false
     default: ""
   baseline:
-    description: "Optional baseline JSON file for suppressing pre-existing findings"
+    description: "Optional baseline JSON file for suppressing pre-existing findings. Supported commands: check."
     required: false
     default: ""
   vuln-db:
-    description: "Optional local OSV JSON file (experimental, used when command=sbom)"
+    description: "Optional local OSV JSON file (experimental). Supported commands: sbom."
     required: false
     default: ""
   vex-policy:
-    description: "Optional CycloneDX VEX policy JSON file (experimental, used when command=sbom)"
+    description: "Optional CycloneDX VEX policy JSON file (experimental). Supported commands: sbom."
     required: false
     default: ""
   format:
@@ -65,6 +65,10 @@ inputs:
     description: "Snap-Oracle release tag to download from Elephantpanda6/snap-oracle-public Releases (e.g. v0.9.0-rc1)"
     required: false
     default: "v0.9.0-rc1"
+  verify-cosign:
+    description: "Verify Sigstore Cosign signature bundle on SHA256SUMS.txt fail-closed (true or false; default: true)"
+    required: false
+    default: "true"
   license:
     description: "Optional commercial offline Ed25519 license token (JSON or Base64, e.g. ${{ secrets.SNAP_ORACLE_LICENSE }}), passed via SNAP_ORACLE_LICENSE"
     required: false
@@ -89,11 +93,36 @@ outputs:
 runs:
   using: "composite"
   steps:
+    - name: Check Cosign Availability
+      id: check_cosign
+      shell: bash
+      env:
+        SO_VERIFY_COSIGN: ${{ inputs.verify-cosign }}
+      run: |
+        set -euo pipefail
+        case "${SO_VERIFY_COSIGN}" in
+          true|false) ;;
+          *)
+            echo "::error::Invalid value for input 'verify-cosign': '${SO_VERIFY_COSIGN}'. Expected 'true' or 'false'."
+            exit 1
+            ;;
+        esac
+        if command -v cosign >/dev/null 2>&1; then
+          echo "installed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "installed=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Install Cosign
+      if: inputs.verify-cosign == 'true' && steps.check_cosign.outputs.installed != 'true'
+      uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
     - name: Download & Verify Signed Snap-Oracle Binary
       id: setup_bin
       shell: bash
       env:
         SO_VERSION: ${{ inputs.version }}
+        SO_VERIFY_COSIGN: ${{ inputs.verify-cosign }}
       run: |
         set -euo pipefail
         BIN_DIR="${RUNNER_TEMP}/snap-oracle-bin"
@@ -105,10 +134,20 @@ runs:
           echo "::error::version: 'source' is unsupported in the public binary-only Snap-Oracle distribution. Specify a signed release tag (e.g. v0.9.0-rc1)."
           exit 1
         fi
-        if ! [[ "${SO_VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
-          echo "::error::Invalid Snap-Oracle release version '${SO_VERSION}'. Expected a release tag like v0.9.0-rc1."
+        if ! [[ "${SO_VERSION}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+          echo "::error::Invalid Snap-Oracle release version '${SO_VERSION}'. Expected a strict SemVer 2.0.0 release tag like v0.9.0-rc1."
           exit 1
         fi
+
+        SO_VERIFY_COSIGN="${SO_VERIFY_COSIGN:-true}"
+        case "${SO_VERIFY_COSIGN}" in
+          true|false) ;;
+          *)
+            rm -rf "${BIN_DIR}"
+            echo "::error::Invalid value for input 'verify-cosign': '${SO_VERIFY_COSIGN}'. Expected 'true' or 'false'."
+            exit 1
+            ;;
+        esac
 
         VER="${SO_VERSION#v}"
         OS="$(uname -s)"
@@ -119,6 +158,7 @@ runs:
           ARM64|arm64|aarch64) NORM_ARCH="aarch64" ;;
           X64|x64|x86_64|amd64) NORM_ARCH="x86_64" ;;
           *)
+            rm -rf "${BIN_DIR}"
             echo "::error::Unsupported runner architecture: ${RAW_ARCH}"
             exit 2
             ;;
@@ -135,33 +175,49 @@ runs:
             ASSET="snap-oracle-${VER}-windows-${NORM_ARCH}.zip"
             ;;
           *)
+            rm -rf "${BIN_DIR}"
             echo "::error::Unsupported runner OS: ${OS}"
             exit 2
             ;;
         esac
 
         echo "Downloading ${ASSET} and SHA256SUMS.txt from ${BASE_URL}..."
-        curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "${BASE_URL}/${ASSET}" -o "${BIN_DIR}/${ASSET}"
+        if ! curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "${BASE_URL}/${ASSET}" -o "${BIN_DIR}/${ASSET}"; then
+          rm -rf "${BIN_DIR}"
+          echo "::error::Failed to download ${ASSET} from ${BASE_URL}."
+          exit 1
+        fi
         if ! curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "${BASE_URL}/SHA256SUMS.txt" -o "${BIN_DIR}/SHA256SUMS.txt"; then
-          rm -f "${BIN_DIR}/${ASSET}"
+          rm -rf "${BIN_DIR}"
           echo "::error::Failed to download SHA256SUMS.txt from ${BASE_URL}. Refusing to execute an unverified binary."
           exit 1
         fi
 
-        # Verify Cosign signature bundle on SHA256SUMS.txt fail-closed when cosign is installed on the runner
-        if command -v cosign >/dev/null 2>&1; then
-          SO_VERSION_RE="${SO_VERSION//./\\.}"
-          if ! curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "${BASE_URL}/SHA256SUMS.txt.sigstore.json" -o "${BIN_DIR}/SHA256SUMS.txt.sigstore.json"; then
-            rm -f "${BIN_DIR}/${ASSET}" "${BIN_DIR}/SHA256SUMS.txt"
-            echo "::error::Failed to download SHA256SUMS.txt.sigstore.json for ${SO_VERSION} while cosign is installed. Refusing unverified downgrade."
+        # Verify Cosign signature bundle on SHA256SUMS.txt fail-closed unless explicitly opted out
+        if [ "${SO_VERIFY_COSIGN}" = "true" ]; then
+          if ! command -v cosign >/dev/null 2>&1; then
+            rm -rf "${BIN_DIR}"
+            echo "::error::cosign is required when verify-cosign='true' but was not found on PATH. Refusing to execute an unverified binary."
             exit 1
           fi
-          cosign verify-blob \
+          SO_VERSION_RE="${SO_VERSION//./\\.}"
+          if ! curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "${BASE_URL}/SHA256SUMS.txt.sigstore.json" -o "${BIN_DIR}/SHA256SUMS.txt.sigstore.json"; then
+            rm -rf "${BIN_DIR}"
+            echo "::error::Failed to download SHA256SUMS.txt.sigstore.json for ${SO_VERSION}. Refusing to execute an unverified binary."
+            exit 1
+          fi
+          if ! cosign verify-blob \
             --bundle "${BIN_DIR}/SHA256SUMS.txt.sigstore.json" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             --certificate-identity-regexp "^https://github\\.com/Elephantpanda6/snap-oracle(-private)?/\\.github/workflows/release\\.yml@refs/tags/${SO_VERSION_RE}$" \
-            "${BIN_DIR}/SHA256SUMS.txt"
+            "${BIN_DIR}/SHA256SUMS.txt"; then
+            rm -rf "${BIN_DIR}"
+            echo "::error::Cosign signature verification FAILED for SHA256SUMS.txt (${SO_VERSION}). Refusing to execute an unverified binary."
+            exit 1
+          fi
           echo "Cosign signature verified for SHA256SUMS.txt (${SO_VERSION})."
+        else
+          echo "::warning::verify-cosign is 'false'; skipping Cosign signature verification on SHA256SUMS.txt."
         fi
 
         EXPECTED="$(awk -v asset="${ASSET}" '
@@ -179,7 +235,7 @@ runs:
         ' "${BIN_DIR}/SHA256SUMS.txt" || true)"
 
         if ! [[ "${EXPECTED}" =~ ^[0-9a-f]{64}$ ]]; then
-          rm -f "${BIN_DIR}/${ASSET}"
+          rm -rf "${BIN_DIR}"
           echo "::error::Could not find a unique valid SHA-256 entry for ${ASSET} in SHA256SUMS.txt. Refusing to continue."
           exit 1
         fi
@@ -191,21 +247,26 @@ runs:
         elif command -v openssl >/dev/null 2>&1; then
           ACTUAL="$(openssl dgst -sha256 < "${BIN_DIR}/${ASSET}" | awk '{print tolower($NF)}')"
         else
-          rm -f "${BIN_DIR}/${ASSET}"
+          rm -rf "${BIN_DIR}"
           echo "::error::No SHA-256 tool (sha256sum, shasum, or openssl) available to verify ${ASSET}."
           exit 1
         fi
 
         if ! [[ "${ACTUAL}" =~ ^[0-9a-f]{64}$ ]] || [ "${EXPECTED}" != "${ACTUAL}" ]; then
-          rm -f "${BIN_DIR}/${ASSET}"
+          rm -rf "${BIN_DIR}"
           echo "::error::SHA-256 verification FAILED for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL})."
           exit 1
         fi
         echo "SHA-256 verified for ${ASSET}: ${ACTUAL}"
 
+        mkdir -p "${BIN_DIR}/extract"
         if [[ "${ASSET}" == *.zip ]]; then
           if command -v unzip >/dev/null 2>&1; then
-            unzip -o "${BIN_DIR}/${ASSET}" -d "${BIN_DIR}/extract" >/dev/null
+            if ! unzip -o -j "${BIN_DIR}/${ASSET}" 'snap-oracle.exe' -d "${BIN_DIR}/extract" >/dev/null; then
+              rm -rf "${BIN_DIR}"
+              echo "::error::Failed to extract allowlisted snap-oracle.exe from ${ASSET}."
+              exit 1
+            fi
           else
             if command -v cygpath >/dev/null 2>&1; then
               SO_ZIP_PATH="$(cygpath -w "${BIN_DIR}/${ASSET}")"
@@ -215,19 +276,57 @@ runs:
               SO_EXTRACT_DIR="${BIN_DIR}/extract"
             fi
             export SO_ZIP_PATH SO_EXTRACT_DIR
-            powershell.exe -NoProfile -Command 'Expand-Archive -LiteralPath $env:SO_ZIP_PATH -DestinationPath $env:SO_EXTRACT_DIR -Force'
+            if ! powershell.exe -NoProfile -Command '
+              $ErrorActionPreference = "Stop"
+              Add-Type -AssemblyName System.IO.Compression
+              Add-Type -AssemblyName System.IO.Compression.FileSystem
+              $zip = [System.IO.Compression.ZipFile]::OpenRead($env:SO_ZIP_PATH)
+              try {
+                $matched = $null
+                foreach ($entry in $zip.Entries) {
+                  $n = $entry.FullName
+                  if ($n.IndexOf([char]47) -ge 0 -or $n.IndexOf([char]92) -ge 0 -or $n.Contains("..")) {
+                    throw "Refusing unsafe ZIP entry path: $n"
+                  }
+                  if ($n -ceq "snap-oracle.exe") {
+                    if ($null -ne $matched) {
+                      throw "Duplicate snap-oracle.exe entry in ZIP archive"
+                    }
+                    $matched = $entry
+                  }
+                }
+                if ($null -eq $matched) {
+                  throw "Expected root entry snap-oracle.exe missing from ZIP archive"
+                }
+                $destDir = [System.IO.Path]::GetFullPath($env:SO_EXTRACT_DIR)
+                [System.IO.Directory]::CreateDirectory($destDir) | Out-Null
+                $destPath = [System.IO.Path]::Combine($destDir, "snap-oracle.exe")
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($matched, $destPath, $true)
+              } finally {
+                $zip.Dispose()
+              }
+            '; then
+              rm -rf "${BIN_DIR}"
+              echo "::error::Failed to safely extract allowlisted snap-oracle.exe from ${ASSET}."
+              exit 1
+            fi
           fi
-          FOUND_EXE="$(find "${BIN_DIR}/extract" -maxdepth 2 -type f -name 'snap-oracle.exe' | head -n 1)"
-          if [ -z "${FOUND_EXE}" ] || [ ! -f "${FOUND_EXE}" ] || [ -L "${FOUND_EXE}" ]; then
+          FOUND_EXE="${BIN_DIR}/extract/snap-oracle.exe"
+          if [ ! -f "${FOUND_EXE}" ] || [ -L "${FOUND_EXE}" ]; then
+            rm -rf "${BIN_DIR}"
             echo "::error::Expected regular binary snap-oracle.exe missing after extraction."
             exit 1
           fi
           echo "bin=${FOUND_EXE}" >> "$GITHUB_OUTPUT"
         else
-          mkdir -p "${BIN_DIR}/extract"
-          tar -xzf "${BIN_DIR}/${ASSET}" -C "${BIN_DIR}/extract"
-          FOUND_BIN="$(find "${BIN_DIR}/extract" -maxdepth 2 -type f -name 'snap-oracle' | head -n 1)"
-          if [ -z "${FOUND_BIN}" ] || [ ! -f "${FOUND_BIN}" ] || [ -L "${FOUND_BIN}" ]; then
+          if ! tar -xzf "${BIN_DIR}/${ASSET}" -C "${BIN_DIR}/extract" snap-oracle; then
+            rm -rf "${BIN_DIR}"
+            echo "::error::Failed to extract allowlisted snap-oracle from ${ASSET}."
+            exit 1
+          fi
+          FOUND_BIN="${BIN_DIR}/extract/snap-oracle"
+          if [ ! -f "${FOUND_BIN}" ] || [ -L "${FOUND_BIN}" ]; then
+            rm -rf "${BIN_DIR}"
             echo "::error::Expected regular binary snap-oracle missing after extraction."
             exit 1
           fi
@@ -259,23 +358,48 @@ runs:
       run: |
         set +e
 
+        write_outputs() {
+          local rc="$1"
+          local rfile="$2"
+          local sready="$3"
+          if [ -z "${rfile}" ]; then
+            printf 'report_file=\n' >> "$GITHUB_OUTPUT"
+          else
+            local delim
+            delim="SO_EOF_$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' || printf '%s_%s' "$$" "${RANDOM:-0}")"
+            while [[ "${rfile}" == *"${delim}"* ]]; do
+              delim="${delim}_X"
+            done
+            printf 'report_file<<%s\n%s\n%s\n' "${delim}" "${rfile}" "${delim}" >> "$GITHUB_OUTPUT"
+          fi
+          printf 'sarif_ready=%s\n' "${sready}" >> "$GITHUB_OUTPUT"
+          printf 'exit_code=%s\n' "${rc}" >> "$GITHUB_OUTPUT"
+        }
+
+        fail_usage() {
+          echo "::error::$1"
+          write_outputs 2 "" false
+          exit 0
+        }
+
         # Supply commercial offline Ed25519 license via env var (preserving workflow-level SNAP_ORACLE_LICENSE if input omitted)
         if [ -n "${SO_LICENSE_INPUT:-}" ]; then
           export SNAP_ORACLE_LICENSE="${SO_LICENSE_INPUT}"
+        fi
+
+        # Validate output path before running so CR/LF cannot inject into $GITHUB_OUTPUT
+        if [[ "${SO_OUT}" == *$'\n'* || "${SO_OUT}" == *$'\r'* ]]; then
+          fail_usage "Input 'out' must be a single-line file path without CR/LF characters."
         fi
 
         # Allowlist supported subcommands to prevent unintended CLI execution
         case "${SO_CMD}" in
           check|archive-scan|pagesize|harden|deps|portscan|sbom) ;;
           *)
-            echo "::error::Unsupported command '${SO_CMD}'. Allowed values: check, archive-scan, pagesize, harden, deps, portscan, sbom."
-            echo "exit_code=2" >> "$GITHUB_OUTPUT"
-            echo "sarif_ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            fail_usage "Unsupported command '${SO_CMD}'. Allowed values: check, archive-scan, pagesize, harden, deps, portscan, sbom."
             ;;
         esac
 
-        ARGS=("${SO_CMD}")
         # Parse newline-delimited targets (preserving paths with spaces); if single-line and not a direct path, split on spaces
         TARGET_LIST=()
         if [[ "${SO_TARGET}" == *$'\n'* ]]; then
@@ -290,39 +414,71 @@ runs:
         else
           IFS=$' \t\r\n' read -r -d '' -a TARGET_LIST < <(printf '%s\0' "${SO_TARGET}") || true
         fi
-        if [ "${SO_CMD}" = "sbom" ] && [ "${#TARGET_LIST[@]}" -gt 1 ]; then
-          echo "::error::command 'sbom' accepts a single target path, got ${#TARGET_LIST[@]} targets."
-          echo "exit_code=2" >> "$GITHUB_OUTPUT"
-          echo "sarif_ready=false" >> "$GITHUB_OUTPUT"
-          exit 0
+        if [ "${#TARGET_LIST[@]}" -eq 0 ]; then
+          fail_usage "Input 'target' must specify at least one non-empty target path."
         fi
-        if [ "${#TARGET_LIST[@]}" -gt 0 ]; then
-          ARGS+=("${TARGET_LIST[@]}")
+        if [ "${SO_CMD}" = "sbom" ] && [ "${#TARGET_LIST[@]}" -gt 1 ]; then
+          fail_usage "command 'sbom' accepts a single target path, got ${#TARGET_LIST[@]} targets."
         fi
 
-        if [ -n "${SO_DISTRO}" ] && [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" ]]; then
-          ARGS+=("--distro" "${SO_DISTRO}")
+        # Build ARGS with all action-controlled flags and extra-args FIRST, then `--` + TARGET_LIST at the end
+        ARGS=("${SO_CMD}")
+
+        if [ -n "${SO_DISTRO}" ]; then
+          if [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" ]]; then
+            ARGS+=("--distro" "${SO_DISTRO}")
+          else
+            fail_usage "Input 'distro' is not supported with command '${SO_CMD}'."
+          fi
         fi
-        if [ -n "${SO_PROFILE}" ] && [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" ]]; then
-          ARGS+=("--profile" "${SO_PROFILE}")
+        if [ -n "${SO_PROFILE}" ]; then
+          if [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" ]]; then
+            ARGS+=("--profile" "${SO_PROFILE}")
+          else
+            fail_usage "Input 'profile' is not supported with command '${SO_CMD}'."
+          fi
         fi
-        if [ -n "${SO_TARGETS}" ] && [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" || "${SO_CMD}" == "pagesize" ]]; then
-          ARGS+=("--targets" "${SO_TARGETS}")
+        if [ -n "${SO_TARGETS}" ]; then
+          if [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" || "${SO_CMD}" == "pagesize" ]]; then
+            ARGS+=("--targets" "${SO_TARGETS}")
+          else
+            fail_usage "Input 'targets' is not supported with command '${SO_CMD}'."
+          fi
         fi
-        if [ -n "${SO_LEVEL}" ] && [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" || "${SO_CMD}" == "harden" ]]; then
-          ARGS+=("--level" "${SO_LEVEL}")
+        if [ -n "${SO_LEVEL}" ]; then
+          if [[ "${SO_CMD}" == "check" || "${SO_CMD}" == "archive-scan" || "${SO_CMD}" == "harden" ]]; then
+            ARGS+=("--level" "${SO_LEVEL}")
+          else
+            fail_usage "Input 'level' is not supported with command '${SO_CMD}'."
+          fi
         fi
-        if [ -n "${SO_CONFIG}" ] && [ "${SO_CMD}" = "check" ]; then
-          ARGS+=("--config" "${SO_CONFIG}")
+        if [ -n "${SO_CONFIG}" ]; then
+          if [ "${SO_CMD}" = "check" ]; then
+            ARGS+=("--config" "${SO_CONFIG}")
+          else
+            fail_usage "Input 'config' is not supported with command '${SO_CMD}'."
+          fi
         fi
-        if [ -n "${SO_BASELINE}" ] && [ "${SO_CMD}" = "check" ]; then
-          ARGS+=("--baseline" "${SO_BASELINE}")
+        if [ -n "${SO_BASELINE}" ]; then
+          if [ "${SO_CMD}" = "check" ]; then
+            ARGS+=("--baseline" "${SO_BASELINE}")
+          else
+            fail_usage "Input 'baseline' is not supported with command '${SO_CMD}'."
+          fi
         fi
-        if [ -n "${SO_VULN_DB}" ] && [ "${SO_CMD}" = "sbom" ]; then
-          ARGS+=("--vuln-db" "${SO_VULN_DB}")
+        if [ -n "${SO_VULN_DB}" ]; then
+          if [ "${SO_CMD}" = "sbom" ]; then
+            ARGS+=("--vuln-db" "${SO_VULN_DB}")
+          else
+            fail_usage "Input 'vuln-db' is not supported with command '${SO_CMD}'."
+          fi
         fi
-        if [ -n "${SO_VEX_POLICY}" ] && [ "${SO_CMD}" = "sbom" ]; then
-          ARGS+=("--vex-policy" "${SO_VEX_POLICY}")
+        if [ -n "${SO_VEX_POLICY}" ]; then
+          if [ "${SO_CMD}" = "sbom" ]; then
+            ARGS+=("--vex-policy" "${SO_VEX_POLICY}")
+          else
+            fail_usage "Input 'vex-policy' is not supported with command '${SO_CMD}'."
+          fi
         fi
         EFF_FORMAT="$(printf '%s' "${SO_FORMAT}" | tr '[:upper:]' '[:lower:]')"
         if [ "${SO_CMD}" = "sbom" ]; then
@@ -332,11 +488,7 @@ runs:
           case "${EFF_FORMAT}" in
             cyclonedx|cdx|spdx|vex|cdx-vex|text) ;;
             *)
-              echo "::error::Invalid format '${EFF_FORMAT}' for command 'sbom'. Expected cyclonedx, spdx, vex, or text."
-              echo "exit_code=2" >> "$GITHUB_OUTPUT"
-              echo "sarif_ready=false" >> "$GITHUB_OUTPUT"
-              echo "report_file=" >> "$GITHUB_OUTPUT"
-              exit 0
+              fail_usage "Invalid format '${EFF_FORMAT}' for command 'sbom'. Expected cyclonedx, spdx, vex, or text."
               ;;
           esac
         fi
@@ -359,38 +511,55 @@ runs:
             ARGS+=("--commercial")
           fi
         elif [ "${SO_COMMERCIAL}" != "false" ] && [ -n "${SO_COMMERCIAL}" ]; then
-          echo "::error::Invalid value for input 'commercial': '${SO_COMMERCIAL}'. Expected 'true' or 'false'."
-          echo "exit_code=2" >> "$GITHUB_OUTPUT"
-          echo "sarif_ready=false" >> "$GITHUB_OUTPUT"
-          echo "report_file=" >> "$GITHUB_OUTPUT"
-          exit 0
+          fail_usage "Invalid value for input 'commercial': '${SO_COMMERCIAL}'. Expected 'true' or 'false'."
         fi
         if [ -n "${SO_EXTRA}" ]; then
           EXTRA_LIST=()
           IFS=$' \t\r\n' read -r -d '' -a EXTRA_LIST < <(printf '%s\0' "${SO_EXTRA}") || true
+          for tok in "${EXTRA_LIST[@]}"; do
+            case "${tok}" in
+              --)
+                fail_usage "Token '--' is not allowed in 'extra-args'; pass targets via the 'target' input."
+                ;;
+              --format|--format=*)
+                fail_usage "Flag '--format' is not allowed in 'extra-args'; use the dedicated 'format' input instead."
+                ;;
+              --out|--out=*)
+                fail_usage "Flag '--out' is not allowed in 'extra-args'; use the dedicated 'out' input instead."
+                ;;
+            esac
+          done
           if [ "${#EXTRA_LIST[@]}" -gt 0 ]; then
             ARGS+=("${EXTRA_LIST[@]}")
           fi
         fi
 
+        ARGS+=("--" "${TARGET_LIST[@]}")
+
+        # Clear any stale pre-existing output file before invoking snap-oracle
+        if [ -n "${EFF_OUT}" ]; then
+          if [ -d "${EFF_OUT}" ]; then
+            fail_usage "Output path '${EFF_OUT}' is an existing directory."
+          fi
+          rm -f -- "${EFF_OUT}"
+        fi
+
         echo "Executing: ${SO_BIN} ${ARGS[*]}"
         "${SO_BIN}" "${ARGS[@]}"
         RC=$?
-        if [[ "${EFF_FORMAT}" == "gha" || "${EFF_FORMAT}" == "github" ]] && [ -n "${EFF_OUT}" ] && [ -f "${EFF_OUT}" ]; then
-          cat "${EFF_OUT}"
+        if { [ "${RC}" -eq 0 ] || [ "${RC}" -eq 1 ]; } && [[ "${EFF_FORMAT}" == "gha" || "${EFF_FORMAT}" == "github" ]] && [ -n "${EFF_OUT}" ] && [ -f "${EFF_OUT}" ]; then
+          cat -- "${EFF_OUT}"
         fi
-        echo "exit_code=${RC}" >> "$GITHUB_OUTPUT"
-        echo "report_file=${EFF_OUT}" >> "$GITHUB_OUTPUT"
+        SARIF_READY="false"
         if { [ "${RC}" -eq 0 ] || [ "${RC}" -eq 1 ]; } && [ "${SO_CMD}" != "sbom" ] && [ "${EFF_FORMAT}" = "sarif" ] && [ -n "${EFF_OUT}" ] && [ -f "${EFF_OUT}" ]; then
-          echo "sarif_ready=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "sarif_ready=false" >> "$GITHUB_OUTPUT"
+          SARIF_READY="true"
         fi
+        write_outputs "${RC}" "${EFF_OUT}" "${SARIF_READY}"
         exit 0
 
     - name: Upload SARIF to GitHub Code Scanning
       if: inputs.upload-sarif == 'true' && inputs.command != 'sbom' && steps.run_gate.outputs.sarif_ready == 'true'
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
       with:
         sarif_file: ${{ steps.run_gate.outputs.report_file }}
 
